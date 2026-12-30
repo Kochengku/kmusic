@@ -274,17 +274,27 @@ def play_from_home_and_background():
     return title
 
 
+def pause_button():
+    return next((n for n in nodes() if re.search(r"^(pause|jeda)", n[1], re.I)), None)
+
+
 def screen_off():
+    sh("locksettings set-disabled false")
     sh("input keyevent KEYCODE_SLEEP")
     time.sleep(15)
     assert "Awake" not in re.search(r"mWakefulness=(\w+)", sh("dumpsys power")).group(1), "screen still on"
     state_is(3)
     assert audible(), "silent with the screen off"
     sh("input keyevent KEYCODE_WAKEUP")
-    time.sleep(2)
+    time.sleep(3)
+    locked = re.search(r"(mShowingLockscreen|isStatusBarKeyguard|mKeyguardShowing|showing)=true", sh("dumpsys window policy; dumpsys window"))
+    button = pause_button()
     shot("lock_screen")
     sh("wm dismiss-keyguard")
-    return "still playing after 15 s with the screen off"
+    time.sleep(2)
+    assert locked, "the lock screen never appeared"
+    assert button, "no pause button on the lock screen"
+    return "still playing after 15 s with the screen off; controls on the lock screen"
 
 
 def notification_controls():
@@ -293,17 +303,18 @@ def notification_controls():
     assert "MediaStyle" in mine or "mediaSession" in mine, "no media notification"
     sh("cmd statusbar expand-notifications")
     time.sleep(2)
+    button = pause_button()
+    if not button:
+        w, h = size()
+        sh(f"input swipe {w // 2} 5 {w // 2} {int(h * 0.7)} 400")
+        time.sleep(2)
+        button = pause_button()
     shot("notification")
-    labels = [n for n in nodes() if re.search(r"pause|jeda", n[1], re.I)]
-    if labels:
-        b = labels[0][2]
-        sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
-        state_is(2)
-        how = "button in the shade"
-    else:
-        media("pause")
-        state_is(2)
-        how = "session command"
+    assert button, "no pause button in the shade"
+    b = button[2]
+    sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
+    state_is(2)
+    how = "button in the shade"
     sh("cmd statusbar collapse")
     first = session()[2]
     media("play")
@@ -818,7 +829,8 @@ def pick_file(name, attempts=3):
     time.sleep(3)
     shot("picker")
     for _ in range(attempts):
-        n = find(name, exact=False)
+        # Only the file name itself: the button beside it is called "Preview the file ..." and opens another app.
+        n = next((m for m in nodes() if name in m[0].lower()), None)
         if n:
             break
         thumb = next((m for m in nodes() if re.search(r"photo taken|foto diambil|image/|\.png|\.jpg", m[1] + m[0], re.I)), None)
