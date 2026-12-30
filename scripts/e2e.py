@@ -359,10 +359,13 @@ def audio_focus():
         return SKIP + "this Android has no shell command to start a call-like interruption"
     ensure_playing()
     adb("emu", "gsm", "call", "5551234")
-    time.sleep(6)
-    during = session()[0]
+    # A busy emulator needs a while before the phone rings; without a pause the state stays 3 and the test fails.
+    end = time.time() + 25
+    while (during := session()[0]) == 3 and time.time() < end:
+        time.sleep(1)
+    focus = re.findall(r"-- pack: (\S+).*?-- gain: (\S+)", sh("dumpsys audio"))
     adb("emu", "gsm", "cancel", "5551234")
-    assert during == 2, f"kept playing during a phone call (state {during})"
+    assert during == 2, f"kept playing during a phone call (state {during}, audio focus {focus})"
     time.sleep(6)
     after = session()[0]
     if after != 3:
