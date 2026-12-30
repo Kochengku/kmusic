@@ -580,6 +580,7 @@ def area_shades():
 
 def youtube_asks_first():
     fresh()
+    wait("Trending global", 40)  # sections that arrive later would push the card away
     scroll_to("Musik di YouTube"); tap("Musik di YouTube")
     wait("Setuju dan lanjutkan")
     shot("youtube_consent")

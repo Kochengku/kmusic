@@ -331,7 +331,10 @@ private class PatientHttp(private val http: HttpDataSource) : HttpDataSource by 
                 return http.open(dataSpec)
             } catch (e: HttpDataSource.InvalidResponseCodeException) {
                 if (e.responseCode != 429 && e.responseCode != 503) throw e
-                val asked = e.headerFields.entries.firstOrNull { (name, _) -> name.equals("Retry-After", ignoreCase = true) }
+                // The status line sits in this map under a null name.
+                @Suppress("UNCHECKED_CAST")
+                val headers = e.headerFields as Map<String?, List<String>>
+                val asked = headers.entries.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
                 val seconds = asked?.value?.firstOrNull()?.toLongOrNull()?.coerceIn(1, 5) ?: 2
                 Log.w("Kmusic", "${dataSpec.uri.host} asks to wait $seconds s (${e.responseCode})")
                 try {
