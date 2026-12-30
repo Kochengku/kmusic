@@ -45,6 +45,13 @@ def nodes():
                 x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", n.get("bounds")))
                 if x2 > x1 and y2 > y1:
                     out.append((n.get("text") or "", n.get("content-desc") or "", (x1, y1, x2, y2), n.get("class"), n.get("checked")))
+            frozen = next((n[0] for n in out if n[0].endswith("isn't responding")), None)
+            button = next((n[2] for n in out if n[0] == "Wait"), None)
+            if frozen and button and not frozen.startswith("Kmusic"):
+                print("closed a dialog of the emulator:", frozen, flush=True)
+                sh(f"input tap {(button[0] + button[2]) // 2} {(button[1] + button[3]) // 2}")
+                time.sleep(2)
+                continue
             return out
         time.sleep(1)
     return []
@@ -991,7 +998,7 @@ GROUPS = {
     "core": [launch_cold, home_sections_have_real_music, play_from_home_and_background, screen_off, notification_controls, audio_focus,
              now_playing_and_queue, playlist, restore_after_kill, recents_and_recommendations, memory_and_cpu],
     "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik")],
-    "faults": [stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
+    "faults": [launch_cold, stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
                slow_network, offline],
     "youtube": [youtube_asks_first, youtube_wrong_key, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
