@@ -8,7 +8,7 @@ val signingStore = System.getenv("KMUSIC_KEYSTORE")
 
 android {
     namespace = "com.kmusic.app"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "com.kmusic.app"

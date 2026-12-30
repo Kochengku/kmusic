@@ -1,0 +1,849 @@
+#!/usr/bin/env python3
+"""Black-box test of the installed release APK on an emulator or phone, through adb only.
+
+    python3 scripts/e2e.py core|sources|studio|system
+
+Each group is independent, so CI runs them on separate emulators at the same time.
+Results, screenshots and logs go to e2e-out/<group>/.
+"""
+import json, os, re, subprocess, sys, time, traceback
+import xml.etree.ElementTree as ET
+
+PKG = "com.kmusic.app"
+GROUP = sys.argv[1]
+OUT = f"e2e-out/{GROUP}"
+os.makedirs(OUT, exist_ok=True)
+results = []
+
+
+def adb(*args, binary=False, timeout=60):
+    r = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    return r.stdout if binary else r.stdout.decode(errors="replace")
+
+
+def sh(cmd, **kw):
+    return adb("shell", cmd, **kw)
+
+
+SDK = int(sh("getprop ro.build.version.sdk").strip())
+
+
+def shot(name):
+    with open(f"{OUT}/{name}.png", "wb") as f:
+        f.write(adb("exec-out", "screencap", "-p", binary=True))
+
+
+def nodes():
+    for _ in range(4):
+        sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
+        xml = sh("cat /sdcard/ui.xml")
+        if xml.startswith("<?xml"):
+            out = []
+            for n in ET.fromstring(xml).iter("node"):
+                x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", n.get("bounds")))
+                if x2 > x1 and y2 > y1:
+                    out.append((n.get("text") or "", n.get("content-desc") or "", (x1, y1, x2, y2), n.get("class"), n.get("checked")))
+            return out
+        time.sleep(1)
+    return []
+
+
+def find(label, exact=True, near_bottom=False):
+    hits = [n for n in nodes() if any((s == label) if exact else (label.lower() in s.lower()) for s in n[:2])]
+    if not hits:
+        return None
+    return max(hits, key=lambda n: n[2][1]) if near_bottom else hits[0]
+
+
+def wait(label, seconds=25, **kw):
+    end = time.time() + seconds
+    while time.time() < end:
+        n = find(label, **kw)
+        if n:
+            return n
+        time.sleep(0.7)
+    shot("missing_" + re.sub(r"\W+", "_", label)[:30])
+    raise AssertionError(f'"{label}" not on screen; saw {[t or d for t, d, *_ in nodes() if t or d][:40]}')
+
+
+def tap(label, **kw):
+    x1, y1, x2, y2 = wait(label, **kw)[2]
+    sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+    time.sleep(1)
+
+
+def size():
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+    return w, h
+
+
+def swipe(up=0.45):
+    w, h = size()
+    sh(f"input swipe {w // 2} {int(h * 0.7)} {w // 2} {int(h * (0.7 - up))} 350")
+    time.sleep(0.8)
+
+
+def scroll_to(label, tries=14, **kw):
+    _, h = size()
+    for _ in range(tries):
+        n = find(label, **kw)
+        if n and n[2][3] < h * 0.78:  # clear of the dock
+            return n
+        swipe()
+    raise AssertionError(f'"{label}" not found by scrolling')
+
+
+def tab(name):
+    tap(name, near_bottom=True)
+
+
+def session():
+    """State, position and title of our media session as Android sees it."""
+    text = sh("dumpsys media_session")
+    part = text[text.find(f"package={PKG}"):] if f"package={PKG}" in text else ""
+    state = re.search(r"state=PlaybackState \{state=(?:(\w+)\()?(\d+)\)?, position=(-?\d+).*?updated=(\d+)", part)
+    title = re.search(r"description=(.*)", part)
+    if not state:
+        return None, 0, ""
+    return int(state.group(2)), int(state.group(3)), (title.group(1).strip() if title else "")
+
+
+def audible():
+    """The audio system itself says one of our players is started."""
+    uid = re.search(r"userId=(\d+)|uid[=:](\d+)", sh(f"dumpsys package {PKG}"))
+    uid = uid.group(1) or uid.group(2)
+    return any(f"/{uid}/" in line or f"u/pid:{uid}" in line for line in sh("dumpsys audio").splitlines() if "state:started" in line)
+
+
+def wait_playing(seconds=40):
+    end = time.time() + seconds
+    while time.time() < end:
+        if session()[0] == 3 and audible():
+            return
+        time.sleep(1)
+    shot("not_playing")
+    raise AssertionError(f"not playing: session {session()}, audible {audible()}")
+
+
+def state_is(value, seconds=10):
+    end = time.time() + seconds
+    while time.time() < end:
+        if session()[0] == value:
+            return True
+        time.sleep(0.5)
+    raise AssertionError(f"session state {session()} instead of {value}")
+
+
+def start():
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    time.sleep(1)
+
+
+def fresh():
+    sh(f"am force-stop {PKG}")
+    sh(f"pm clear {PKG}")
+    start()
+
+
+def crashes():
+    log = adb("logcat", "-d", "-b", "crash")
+    return [l for l in log.splitlines() if PKG in l]
+
+
+def search(query):
+    tab("Cari")
+    box = next(n for n in nodes() if n[3] == "android.widget.EditText")[2]
+    sh(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}")
+    time.sleep(1)
+    sh("input keyevent KEYCODE_MOVE_END; input keyevent " + " ".join(["67"] * 40))
+    sh(f"input text '{query.replace(' ', '%s')}'")
+    sh("input keyevent 66")
+    time.sleep(2)
+
+
+def test(fn):
+    begin = time.time()
+    adb("logcat", "-b", "crash", "-c")
+    try:
+        note = fn() or ""
+        assert not crashes(), "crash: " + " | ".join(crashes()[:4])
+        ok = True
+    except Exception as e:  # noqa: BLE001 - one failed test must not stop the others
+        ok, note = False, f"{type(e).__name__}: {e}"
+        if not isinstance(e, AssertionError):
+            traceback.print_exc()
+        shot("FAIL_" + fn.__name__)
+        with open(f"{OUT}/FAIL_{fn.__name__}.log", "w") as f:
+            f.write(adb("logcat", "-d", "-t", "1500"))
+    results.append(dict(test=fn.__name__, ok=ok, note=str(note)[:900], seconds=round(time.time() - begin)))
+    print(("PASS " if ok else "FAIL ") + fn.__name__, note, flush=True)
+
+
+# core: start, home, playback in the background, controls, playlist, restore
+
+def launch_cold():
+    fresh()
+    wait("Trending Indonesia", 40, exact=False)
+    shot("home_top")
+    sh(f"am force-stop {PKG}")
+    times = []
+    for _ in range(3):
+        sh("sleep 1")
+        times.append(int(re.search(r"TotalTime: (\d+)", sh(f"am start -W -n {PKG}/.MainActivity")).group(1)))
+        sh(f"am force-stop {PKG}")
+    start()
+    return f"cold start {sorted(times)[1]} ms (median of 3)"
+
+
+def home_sections_have_real_music():
+    seen, want = set(), ["Trending Indonesia", "Trending global", "Rilisan baru", "Artis populer", "Playlist populer", "Jelajahi musik", "Belum banyak didengar", "Rilisan netlabel Indonesia"]
+    for i in range(12):
+        seen |= {t for t, *_ in nodes()} & set(want)
+        if len(seen) == len(want):
+            break
+        shot(f"home_{i}")
+        swipe()
+    assert len(seen) == len(want), f"missing {set(want) - seen}"
+    return f"{len(seen)} sections"
+
+
+def play_from_home_and_background():
+    tab("Beranda")
+    for _ in range(9):
+        swipe(-0.25)
+    scroll_to("Trending global")
+    row = next(n for n in nodes() if n[1].startswith("Pilihan untuk"))[2]
+    sh(f"input tap {row[0] - 300} {(row[1] + row[3]) // 2}")
+    wait_playing()
+    title = session()[2]
+    shot("mini_player")
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(6)
+    state_is(3)
+    assert audible(), "silent after leaving the app"
+    fg = sh(f"dumpsys activity services {PKG}")
+    assert "isForeground=true" in fg, "service is not in the foreground"
+    return title
+
+
+def screen_off():
+    sh("input keyevent KEYCODE_SLEEP")
+    time.sleep(15)
+    assert "Awake" not in re.search(r"mWakefulness=(\w+)", sh("dumpsys power")).group(1), "screen still on"
+    state_is(3)
+    assert audible(), "silent with the screen off"
+    sh("input keyevent KEYCODE_WAKEUP")
+    time.sleep(2)
+    shot("lock_screen")
+    sh("wm dismiss-keyguard")
+    return "still playing after 15 s with the screen off"
+
+
+def notification_controls():
+    note = sh("dumpsys notification --noredact")
+    mine = note[note.find(f"pkg={PKG}"):][:6000]
+    assert "MediaStyle" in mine or "mediaSession" in mine, "no media notification"
+    sh("cmd statusbar expand-notifications")
+    time.sleep(2)
+    shot("notification")
+    labels = [n for n in nodes() if re.search(r"pause|jeda", n[1], re.I)]
+    if labels:
+        b = labels[0][2]
+        sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
+        state_is(2)
+        how = "button in the shade"
+    else:
+        sh("cmd media_session dispatch pause")
+        state_is(2)
+        how = "session command"
+    sh("cmd statusbar collapse")
+    first = session()[2]
+    sh("cmd media_session dispatch play")
+    state_is(3)
+    sh("cmd media_session dispatch next")
+    time.sleep(4)
+    second = session()[2]
+    assert second != first, "next did not change the song"
+    sh("cmd media_session dispatch previous")
+    time.sleep(3)
+    return f"pause by {how}; next: {second[:60]}"
+
+
+def audio_focus():
+    if SDK < 28:
+        return "skipped: this Android has no shell command to start a call-like interruption"
+    adb("emu", "gsm", "call", "5551234")
+    time.sleep(6)
+    during = session()[0]
+    adb("emu", "gsm", "cancel", "5551234")
+    assert during == 2, f"kept playing during a phone call (state {during})"
+    time.sleep(6)
+    after = session()[0]
+    if after != 3:
+        sh("cmd media_session dispatch play")
+        state_is(3)
+    return "paused for the call" + (", resumed by itself" if after == 3 else ", did not resume by itself")
+
+
+def now_playing_and_queue():
+    start()
+    wait_playing()
+    tap("Jeda", near_bottom=True)
+    tap("Putar", near_bottom=True)
+    title = next(n for n in nodes() if n[1] == "Berikutnya")[2]
+    sh(f"input tap {title[0] - 400} {(title[1] + title[3]) // 2}")
+    wait("Tutup pemutar")
+    time.sleep(1)
+    shot("now_playing")
+    tap("Acak"); wait("Matikan acak"); tap("Matikan acak")
+    tap("Ulangi semua"); wait("Ulangi satu lagu"); tap("Ulangi satu lagu"); tap("Matikan ulangi")
+    tap("Suka"); wait("Batal suka")
+    tap("Antrean")
+    wait("Kosongkan")
+    down = next(n for n in nodes() if n[1].startswith("Turunkan"))
+    sh(f"input tap {(down[2][0] + down[2][2]) // 2} {(down[2][1] + down[2][3]) // 2}")
+    time.sleep(1)
+    shot("queue")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+    tap("Tutup pemutar")
+
+
+def playlist():
+    tab("Koleksi")
+    wait("Disukai")
+    assert find("Pilihan untuk", exact=False), "liked song is not in the library"
+    tap("Pilihan untuk", exact=False)
+    tap("Tambah ke playlist"); tap("Playlist baru"); time.sleep(1)
+    box = next(n for n in nodes() if n[3] == "android.widget.EditText")[2]
+    sh(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}; input text Malam")
+    tap("Simpan")
+    time.sleep(1)
+    tap("Playlist"); wait("Malam"); wait("1 lagu", exact=False)
+    shot("playlists")
+    tap("Malam"); wait("Putar semua"); shot("playlist")
+    tap("Kembali")
+
+
+def restore_after_kill():
+    wait_playing()
+    before = session()[2]
+    sh("cmd media_session dispatch pause")
+    time.sleep(2)
+    position = session()[1]
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(1)
+    sh(f"am force-stop {PKG}")
+    start()
+    wait("Putar", 15, near_bottom=True)
+    tap("Putar", near_bottom=True)
+    wait_playing()
+    after = session()
+    assert after[2] == before, f"{before} became {after[2]}"
+    assert after[1] >= position - 1500, f"position {position} became {after[1]}"
+    return f"same song, from {position // 1000} s"
+
+
+def recents_and_recommendations():
+    time.sleep(8)
+    tab("Beranda")
+    for _ in range(9):
+        swipe(-0.25)
+    wait("Baru diputar")
+    shot("home_recent")
+    scroll_to("Untukmu")
+    shot("home_foryou")
+
+
+def memory_and_cpu():
+    def pss():
+        m = re.search(r"TOTAL PSS:\s+(\d+)|TOTAL\s+(\d+)", sh(f"dumpsys meminfo {PKG}"))
+        return int(m.group(1) or m.group(2)) // 1024
+    front = pss()
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(5)
+    pid = sh(f"pidof {PKG}").strip()
+    def ticks():
+        f = sh(f"cat /proc/{pid}/stat").rsplit(")", 1)[1].split()
+        return int(f[11]) + int(f[12])
+    a = ticks(); time.sleep(20); b = ticks()
+    back = pss()
+    cpu = (b - a) / 100 / 20 * 100
+    start()
+    assert front < 400, f"{front} MB in front"
+    return f"memory {front} MB in front, {back} MB in the background; background CPU {cpu:.1f}% of one core while playing"
+
+
+# sources: search and stream each one, errors, offline, slow network, YouTube
+
+def chip(label):
+    """Pick a source filter; the row of chips scrolls sideways."""
+    for direction in (1, -1):
+        for _ in range(5):
+            n = find(label)
+            w, _h = size()
+            if n and n[2][1] < _h * 0.45 and n[2][2] <= w:
+                sh(f"input tap {(n[2][0] + n[2][2]) // 2} {(n[2][1] + n[2][3]) // 2}")
+                time.sleep(1.5)
+                return
+            y = wait("Semua" if direction < 0 else "Cari", 5)[2]
+            row = next((m for m in nodes() if m[0] in ("Audius", "Internet Archive", "Wikimedia Commons", "Openverse", "Jamendo", "YouTube")), None)
+            y = (row[2][1] + row[2][3]) // 2 if row else y[3] + 300
+            a, b = (0.8, 0.3) if direction > 0 else (0.3, 0.8)
+            sh(f"input swipe {int(w * a)} {y} {int(w * b)} {y} 300")
+            time.sleep(1)
+    raise AssertionError(f"no filter {label}")
+
+
+def stream(source, query):
+    def run():
+        search(query)
+        chip(source)
+        end = time.time() + 35
+        row = None
+        while time.time() < end and not row:
+            row = next((n for n in nodes() if n[1].startswith("Pilihan untuk")), None)
+            if not row:
+                swipe(0.3)
+        assert row, f"no songs from {source}"
+        shot("search_" + source.split()[0].lower())
+        old = session()[2]
+        b = row[2]
+        sh(f"input tap {b[0] - 300} {(b[1] + b[3]) // 2}")
+        end = time.time() + 15
+        while session()[2] == old and time.time() < end:
+            time.sleep(0.5)
+        wait_playing()
+        p = session()[1]
+        time.sleep(5)
+        wait_playing()
+        for _ in range(3):
+            swipe(-0.25)
+        chip("Semua")
+        return f"{session()[2][:70]}"
+    run.__name__ = "stream_" + source.lower().replace(" ", "_")
+    return run
+
+
+def unified_search():
+    search("piano")
+    time.sleep(8)
+    seen = set()
+    for _ in range(5):
+        for t, *_ in nodes():
+            for s in ("Audius", "Internet Archive", "Wikimedia Commons", "Openverse"):
+                if t.endswith("· " + s):
+                    seen.add(s)
+        swipe()
+    shot("search_all")
+    for _ in range(8):
+        swipe(-0.25)
+    assert len(seen) >= 3, f"only {seen}"
+    return ", ".join(sorted(seen))
+
+
+def archive_album():
+    tab("Beranda")
+    wait("Trending Indonesia", 40)
+    n = find("Trending Indonesia")[2]
+    sh(f"input tap 250 {n[3] + 350}")
+    wait("Putar semua", 30)
+    time.sleep(3)
+    shot("album")
+    tap("Putar semua")
+    wait_playing()
+    tap("Kembali")
+    return session()[2][:70]
+
+
+def jamendo_bad_key_is_explained():
+    tab("Pengaturan")
+    scroll_to("Client ID Jamendo")
+    tap("Client ID Jamendo")
+    box = next(n for n in nodes() if n[3] == "android.widget.EditText")[2]
+    sh(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}; input text salah123")
+    tap("Simpan")
+    search("piano")
+    wait("Jamendo: ", 25, exact=False)
+    time.sleep(4)
+    assert find("Pilihan untuk", exact=False) or find("Artis") or find("Lagu"), "a broken source hid the others"
+    shot("source_error")
+    return find("Jamendo: ", exact=False)[0]
+
+
+def youtube_foreground_only():
+    search("https://youtu.be/aqz-KE-bpKQ")
+    tap("Putar")
+    wait("Buka di YouTube")
+    time.sleep(10)
+    shot("youtube")
+    assert session()[0] != 3, "our own player kept going under the video"
+    w, _ = size()
+    box = find("Buka di YouTube")[2]
+    sh(f"input tap {w // 2} {box[1] - 500}")
+    time.sleep(10)
+    shot("youtube_playing")
+    started = audible()
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(4)
+    assert not audible(), "the video kept playing in the background"
+    start()
+    tap("Kembali")
+    return "video sound started, stopped on leaving" if started else "player loaded; no sound started in the emulator; silent on leaving"
+
+
+def slow_network():
+    adb("emu", "network", "speed", "edge")
+    adb("emu", "network", "delay", "edge")
+    try:
+        search("ambient")
+        wait("Pilihan untuk", 60, exact=False)
+        return "results arrive at EDGE speed"
+    finally:
+        adb("emu", "network", "speed", "full")
+        adb("emu", "network", "delay", "none")
+
+
+def offline():
+    sh("svc wifi disable; svc data disable")
+    time.sleep(4)
+    try:
+        sh(f"am force-stop {PKG}")
+        start()
+        time.sleep(6)
+        shot("offline_home")
+        cached = bool(find("Trending Indonesia"))
+        search("zzkataunik")
+        wait("Tidak ada koneksi internet", 20, exact=False)
+        shot("offline_search")
+    finally:
+        sh("svc wifi enable; svc data enable")
+        time.sleep(8)
+    tap("Coba lagi", seconds=5)
+    return f"message shown; home from cache: {cached}"
+
+
+# system: island, theme, rotation, settings, local files
+
+def play_something():
+    fresh()
+    tab("Cari")
+    search("lofi")
+    wait("Pilihan untuk", 40, exact=False)
+    b = next(n for n in nodes() if n[1].startswith("Pilihan untuk"))[2]
+    sh(f"input tap {b[0] - 300} {(b[1] + b[3]) // 2}")
+    wait_playing()
+
+
+def island_window():
+    text = sh("dumpsys window windows")
+    m = re.search(r"Window #\d+ Window\{[^}]*KmusicIsland\}.*?(?=Window #|\Z)", text, re.S)
+    if not m:
+        return None
+    f = re.search(r"(?:frame=|mFrame=)\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", m.group(0))
+    return tuple(map(int, f.groups())) if f else (0, 0, 0, 0)
+
+
+def island_permission_is_explained():
+    play_something()
+    tab("Pengaturan")
+    scroll_to("Tampilkan di atas aplikasi lain")
+    tap("Tampilkan di atas aplikasi lain")
+    wait("Izin tampil di atas aplikasi lain")
+    shot("island_explain")
+    tap("Nanti saja")
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    assert island_window() is None, "pill without permission"
+    state_is(3)
+    return "explained first; without permission only the notification stays"
+
+
+def island_mini_and_expanded():
+    start()
+    tap("Tampilkan di atas aplikasi lain")
+    tap("Buka pengaturan izin")
+    time.sleep(2)
+    shot("island_permission")
+    sh(f"appops set {PKG} SYSTEM_ALERT_WINDOW allow")
+    for _ in range(3):
+        if PKG in sh("dumpsys activity activities | grep -E 'mResumedActivity|ResumedActivity:'"):
+            break
+        sh("input keyevent KEYCODE_BACK")
+        time.sleep(1.5)
+    time.sleep(1)
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    mini = island_window()
+    assert mini, "no pill after leaving the app"
+    shot("island_mini")
+    sh(f"input tap {(mini[0] + mini[2]) // 2} {(mini[1] + mini[3]) // 2}")
+    time.sleep(1.5)
+    full = island_window()
+    shot("island_full")
+    assert full[2] - full[0] > (mini[2] - mini[0]) * 1.3, f"did not grow: {mini} {full}"
+    before = session()[2]
+    y = full[3] - int((full[3] - full[1]) * 0.2)
+    w = full[2] - full[0]
+    # The four controls are spread evenly over the pill.
+    sh(f"input tap {full[0] + int(w * 0.385)} {y}")
+    state_is(2)
+    shot("island_paused")
+    sh(f"input tap {full[0] + int(w * 0.385)} {y}")
+    state_is(3)
+    sh(f"input tap {full[0] + int(w * 0.62)} {y}")
+    time.sleep(4)
+    assert session()[2] != before, "next on the pill did nothing"
+    time.sleep(8)
+    small = island_window()
+    assert small[2] - small[0] == mini[2] - mini[0], "did not shrink by itself"
+    return f"mini {mini[2] - mini[0]}x{mini[3] - mini[1]} px, expanded {w}x{full[3] - full[1]} px, play, pause and next work"
+
+
+def island_opens_app_and_hides():
+    mini = island_window()
+    sh(f"input tap {(mini[0] + mini[2]) // 2} {(mini[1] + mini[3]) // 2}")
+    time.sleep(1.5)
+    full = island_window()
+    sh(f"input tap {full[0] + (full[2] - full[0]) // 3} {full[1] + (full[3] - full[1]) // 4}")
+    time.sleep(3)
+    assert PKG in sh("dumpsys activity activities | grep -E 'mResumedActivity|ResumedActivity:'"), "tap did not open Kmusic"
+    assert island_window() is None, "pill still there inside the app"
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    assert island_window(), "pill did not come back"
+    sh("input keyevent KEYCODE_SLEEP")
+    time.sleep(3)
+    gone = island_window() is None
+    sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+    time.sleep(3)
+    assert gone, "pill kept while the screen is off"
+    sh("cmd media_session dispatch pause")
+    time.sleep(24)
+    assert island_window() is None, "pill stays long after pausing"
+    return "opens the app, hides inside it, with the screen off and 20 s after pausing"
+
+
+def pixel():
+    """Brightness of the page background, left edge at mid height."""
+    raw = adb("exec-out", "screencap", binary=True)
+    w, h = int.from_bytes(raw[0:4], "little"), int.from_bytes(raw[4:8], "little")
+    head = len(raw) - w * h * 4
+    i = head + (h // 2 * w + 6) * 4
+    return sum(raw[i:i + 3]) // 3
+
+
+def themes():
+    start()
+    tab("Pengaturan")
+    for _ in range(10):
+        swipe(-0.25)
+    tap("Terang"); light = pixel(); shot("theme_light")
+    tap("Gelap"); dark = pixel(); shot("theme_dark")
+    tap("Ikuti sistem")
+    sh("cmd uimode night no"); time.sleep(2); sys_light = pixel()
+    sh("cmd uimode night yes"); time.sleep(2); sys_dark = pixel()
+    assert light > 200 > 60 > dark, (light, dark)
+    if SDK >= 29:
+        assert sys_light > 200 > 60 > sys_dark, (sys_light, sys_dark)
+    sh("cmd uimode night no"); time.sleep(1)
+    tab("Beranda"); time.sleep(4); shot("home_light")
+    sh("cmd uimode night yes")
+    return f"brightness light {light}, dark {dark}, system {sys_light} and {sys_dark}"
+
+
+def rotation():
+    sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    time.sleep(3)
+    try:
+        for t in ("Beranda", "Cari", "Koleksi", "Studio", "Pengaturan"):
+            tab(t)
+            time.sleep(1)
+            shot("landscape_" + t.lower())
+        n = next(x for x in nodes() if x[1] == "Berikutnya")[2]
+        sh(f"input tap {n[0] - 300} {(n[1] + n[3]) // 2}")
+        wait("Tutup pemutar")
+        time.sleep(1)
+        shot("landscape_player")
+    finally:
+        sh("settings put system user_rotation 0")
+    time.sleep(3)
+    wait("Tutup pemutar")
+    tap("Tutup pemutar")
+    return "all five tabs and the open player survive turning"
+
+
+def settings_and_cache():
+    tab("Pengaturan")
+    scroll_to("Hemat baterai"); tap("Hemat baterai"); time.sleep(1); shot("battery_saver")
+    scroll_to("Hapus cache"); before = find("tidak ikut terhapus", exact=False)[0]
+    tap("Hapus cache"); time.sleep(3)
+    after = find("tidak ikut terhapus", exact=False)[0]
+    assert before != after, before
+    scroll_to("Kebijakan privasi"); tap("Kebijakan privasi"); wait("Tidak ada data yang kami terima"); tap("Kembali")
+    scroll_to("Lisensi sumber terbuka"); tap("Lisensi sumber terbuka"); wait("Apache License 2.0"); tap("Kembali")
+    return f"{before.split('. ')[0]} to {after.split('. ')[0]}"
+
+
+def large_text():
+    sh("settings put system font_scale 1.5")
+    time.sleep(2)
+    start()
+    try:
+        for t in ("Beranda", "Koleksi", "Pengaturan"):
+            tab(t); time.sleep(1.5); shot("font_" + t.lower())
+    finally:
+        sh("settings put system font_scale 1.0")
+        time.sleep(2)
+
+
+# studio
+
+def media(kind):
+    ext, folder = ("mp4", "Movies") if kind == "Video MP4" else (kind.lower(), "Pictures")
+    return set(sh(f"ls /sdcard/{folder}/Kmusic/*.{ext} 2>/dev/null").split())
+
+
+def pick_file(name, attempts=2):
+    """The system file or photo picker looks different on every Android version."""
+    time.sleep(3)
+    shot("picker")
+    for _ in range(attempts):
+        n = find(name, exact=False)
+        if n:
+            break
+        thumb = next((m for m in nodes() if re.search(r"photo taken|foto diambil|image/|\.png|\.jpg", m[1] + m[0], re.I)), None)
+        if thumb:
+            n = thumb
+            break
+        time.sleep(2)
+    assert n, f"picker shows {[t or d for t, d, *_ in nodes()][:30]}"
+    b = n[2]
+    sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
+    time.sleep(2)
+    for done in ("Add", "Done", "Open", "Select", "ADD", "OPEN"):
+        d = find(done, exact=False) if find("Studio", near_bottom=True) is None and find("Koleksi", near_bottom=True) is None else None
+        if d:
+            b = d[2]
+            sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
+            time.sleep(2)
+            break
+
+
+def local_file():
+    fresh()
+    sh("mkdir -p /sdcard/Download /sdcard/Pictures")
+    adb("push", "e2e-in/ketukan.mp3", "/sdcard/Download/ketukan.mp3")
+    adb("push", "e2e-in/foto.jpg", "/sdcard/Pictures/foto.jpg")
+    for f in ("Download/ketukan.mp3", "Pictures/foto.jpg"):
+        sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/{f}")
+    time.sleep(2)
+    tab("Koleksi"); tap("File lokal"); tap("Pilih file")
+    pick_file("ketukan")
+    wait("Ketukan Uji", 15)
+    shot("local")
+    tap("Putar semua")
+    wait_playing()
+    return session()[2]
+
+
+def studio_open():
+    tab("Studio")
+    tap("Pilih foto")
+    pick_file("foto")
+    wait("Pratinjau desain", 20, exact=False)
+    scroll_to("Pakai yang sedang diputar"); tap("Pakai yang sedang diputar")
+    wait("Bergerak mengikuti lagu asli", 40)
+    shot("studio_ready")
+    return "photo opened, song analysed"
+
+
+def studio_templates():
+    names = ["Spotify Inspired", "Dark Glass", "Neon Music", "Liquid Glass", "Retro Music", "Minimalist", "3D Album Frame", "Cinematic Music"]
+    w, h = size()
+    made = 0
+    for name in names:
+        for _ in range(8):
+            n = find("Bingkai")
+            if n and n[2][3] < h * 0.72:
+                break
+            swipe(0.2)
+        for _ in range(6):
+            n = find(name)
+            if n and n[2][0] > 0 and n[2][2] < w:
+                break
+            y = find("Bingkai")[2][3] + 90
+            sh(f"input swipe {int(w * 0.75)} {y} {int(w * 0.4)} {y} 300")
+            time.sleep(0.8)
+        tap(name)
+        before = media("PNG")
+        export("PNG")
+        assert len(media("PNG")) == len(before) + 1, f"{name}: no file"
+        made += 1
+        for _ in range(9):
+            swipe(-0.25)
+    os.makedirs(f"{OUT}/png", exist_ok=True)
+    adb("pull", "/sdcard/Pictures/Kmusic/.", f"{OUT}/png", timeout=120)
+    return f"{made} templates saved as PNG"
+
+
+def export(kind, seconds=30):
+    scroll_to("Simpan ke galeri", tries=16)
+    before = media(kind)
+    tap(kind)
+    begin = time.time()
+    tap("Simpan ke galeri")
+    while time.time() - begin < seconds:
+        if len(media(kind)) > len(before):
+            time.sleep(1)
+            return time.time() - begin
+        time.sleep(0.7)
+    shot("export_stuck")
+    raise AssertionError(f"no {kind} after {seconds} s")
+
+
+def studio_jpg_and_mp4():
+    export("JPG")
+    took = export("Video MP4", 170)
+    shot("exported")
+    path = sorted(media("Video MP4"))[-1]
+    adb("pull", path, f"{OUT}/video.mp4", timeout=120)
+    info = json.loads(subprocess.run(
+        ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,nb_read_frames,duration", "-of", "json", f"{OUT}/video.mp4"],
+        capture_output=True, text=True).stdout)["streams"][0]
+    assert info["codec_name"] == "h264" and info["width"] == 720 and int(info["nb_read_frames"]) >= 230, info
+    assert 7.5 < float(info["duration"]) < 8.5, info
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{OUT}/video.mp4", "-vf", "fps=1,scale=240:-1,tile=8x1", "-frames:v", "1", f"{OUT}/video_frames.png"])
+    return f"{info['width']}x{info['height']}, {info['nb_read_frames']} frames, {float(info['duration']):.2f} s, made in {took:.0f} s"
+
+
+def studio_share():
+    scroll_to("Bagikan"); tap("PNG"); tap("Bagikan")
+    time.sleep(5)
+    shot("share")
+    top = sh("dumpsys activity activities | grep -E 'ResumedActivity'")
+    assert "Chooser" in top or "Resolver" in top or "intentresolver" in top, top.strip()
+    sh("input keyevent KEYCODE_BACK")
+    return "system share sheet opens"
+
+
+GROUPS = {
+    "core": [launch_cold, home_sections_have_real_music, play_from_home_and_background, screen_off, notification_controls, audio_focus,
+             now_playing_and_queue, playlist, restore_after_kill, recents_and_recommendations, memory_and_cpu],
+    "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik"),
+                stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
+                youtube_foreground_only, slow_network, offline],
+    "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
+    "studio": [local_file, studio_open, studio_templates, studio_jpg_and_mp4, studio_share],
+}
+
+adb("wait-for-device")
+sh("settings put global window_animation_scale 1; settings put system screen_off_timeout 600000; svc power stayon true")
+sh("cmd uimode night yes")
+for t in GROUPS[GROUP]:
+    test(t)
+with open(f"{OUT}/results.json", "w") as f:
+    json.dump(dict(group=GROUP, sdk=SDK, results=results), f, indent=1)
+failed = [r["test"] for r in results if not r["ok"]]
+print(f"{len(results) - len(failed)}/{len(results)} passed on Android SDK {SDK}" + (f"; failed: {', '.join(failed)}" if failed else ""))
+sys.exit(1 if failed else 0)
