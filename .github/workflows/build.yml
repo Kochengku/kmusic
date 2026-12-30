@@ -64,6 +64,7 @@ jobs:
         include:
           - { api: 35, target: google_apis, group: core }
           - { api: 35, target: google_apis, group: sources }
+          - { api: 35, target: google_apis, group: youtube }
           - { api: 35, target: google_apis, group: system }
           - { api: 35, target: google_apis, group: studio }
           - { api: 26, target: google_apis, group: core }

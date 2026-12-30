@@ -2,7 +2,6 @@ package com.kmusic.app.ui
 
 import android.content.Intent
 import android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION
-import android.provider.Settings.canDrawOverlays
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kmusic.app.BuildConfig
 import com.kmusic.app.R
 import com.kmusic.app.app
+import com.kmusic.app.player.canFloat
 import com.kmusic.app.data.Prefs
 import com.kmusic.app.data.Settings
 import com.kmusic.app.data.Source
@@ -65,7 +65,7 @@ fun SettingsScreen() {
     var cache by remember { mutableStateOf("Menghitung") }
     LaunchedEffect(cleared) { cache = Formatter.formatShortFileSize(context, app.cacheBytes()) }
     val overlay = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        val allowed = canDrawOverlays(context)
+        val allowed = canFloat(context)
         set(Settings.ISLAND, allowed)
         if (!allowed) app.messages.tryEmit("Tanpa izin, kontrol musik tetap ada di notifikasi")
     }
@@ -83,8 +83,8 @@ fun SettingsScreen() {
         Toggle("Kualitas tinggi", "Matikan untuk hemat kuota. Berlaku untuk Internet Archive dan Jamendo", prefs.highQuality) { set(Settings.HIGH_QUALITY, it) }
         Toggle("Lewati bagian hening", "Jeda kosong di dalam lagu dipotong", prefs.skipSilence) { set(Settings.SKIP_SILENCE, it) }
         SectionTitle("Dynamic Island")
-        Toggle("Tampilkan di atas aplikasi lain", "Pil kecil berisi lagu yang diputar, muncul saat kamu keluar dari Kmusic", prefs.island && canDrawOverlays(context)) { on ->
-            if (on && !canDrawOverlays(context)) explain = true else set(Settings.ISLAND, on)
+        Toggle("Tampilkan di atas aplikasi lain", "Pil kecil berisi lagu yang diputar, muncul saat kamu keluar dari Kmusic", prefs.island && canFloat(context)) { on ->
+            if (on && !canFloat(context)) explain = true else set(Settings.ISLAND, on)
         }
         SectionTitle("Animasi dan baterai")
         Toggle("Kurangi animasi", "Equalizer dan gerakan besar dimatikan", prefs.reduceMotion) { set(Settings.REDUCE_MOTION, it) }

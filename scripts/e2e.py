@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Black-box test of the installed release APK on an emulator or phone, through adb only.
 
-    python3 scripts/e2e.py core|sources|studio|system
+    python3 scripts/e2e.py core|sources|youtube|studio|system
 
 Each group is independent, so CI runs them on separate emulators at the same time.
 Results, screenshots and logs go to e2e-out/<group>/.
@@ -134,6 +134,18 @@ def state_is(value, seconds=10):
             return True
         time.sleep(0.5)
     raise AssertionError(f"session state {session()} instead of {value}")
+
+
+def media(key):
+    """Press a media key the way a headset or the lock screen does."""
+    sh(("media" if SDK < 29 else "cmd media_session") + " dispatch " + key)
+
+
+def ensure_playing():
+    start()
+    if session()[0] != 3:
+        tap("Putar", near_bottom=True)
+    wait_playing()
 
 
 def start():
@@ -289,18 +301,18 @@ def notification_controls():
         state_is(2)
         how = "button in the shade"
     else:
-        sh("cmd media_session dispatch pause")
+        media("pause")
         state_is(2)
         how = "session command"
     sh("cmd statusbar collapse")
     first = session()[2]
-    sh("cmd media_session dispatch play")
+    media("play")
     state_is(3)
-    sh("cmd media_session dispatch next")
+    media("next")
     time.sleep(4)
     second = session()[2]
     assert second != first, "next did not change the song"
-    sh("cmd media_session dispatch previous")
+    media("previous")
     time.sleep(3)
     return f"pause by {how}; next: {second[:60]}"
 
@@ -316,14 +328,13 @@ def audio_focus():
     time.sleep(6)
     after = session()[0]
     if after != 3:
-        sh("cmd media_session dispatch play")
+        media("play")
         state_is(3)
     return "paused for the call" + (", resumed by itself" if after == 3 else ", did not resume by itself")
 
 
 def now_playing_and_queue():
-    start()
-    wait_playing()
+    ensure_playing()
     tap("Jeda", near_bottom=True)
     tap("Putar", near_bottom=True)
     title = next(n for n in nodes() if n[1] == "Berikutnya")[2]
@@ -362,9 +373,9 @@ def playlist():
 
 
 def restore_after_kill():
-    wait_playing()
+    ensure_playing()
     before = session()[2]
-    sh("cmd media_session dispatch pause")
+    media("pause")
     time.sleep(2)
     position = session()[1]
     sh("input keyevent KEYCODE_HOME")
@@ -392,6 +403,7 @@ def recents_and_recommendations():
 
 
 def memory_and_cpu():
+    ensure_playing()
     def pss():
         m = re.search(r"TOTAL PSS:\s+(\d+)|TOTAL\s+(\d+)", sh(f"dumpsys meminfo {PKG}"))
         return int(m.group(1) or m.group(2)) // 1024
@@ -404,6 +416,7 @@ def memory_and_cpu():
         return int(f[11]) + int(f[12])
     a = ticks(); time.sleep(20); b = ticks()
     back = pss()
+    assert audible(), "the music stopped"
     cpu = (b - a) / 100 / 20 * 100
     start()
     assert front < 400, f"{front} MB in front"
@@ -487,7 +500,7 @@ def archive_album():
     time.sleep(3)
     heard = {session()[2]}
     for _ in range(min(count, 12) - 1):
-        sh("cmd media_session dispatch next")
+        media("next")
         time.sleep(2)
         heard.add(session()[2])
     assert len(heard) == min(count, 12), f"shuffle reached {len(heard)} of {count} songs"
@@ -653,7 +666,9 @@ def island_permission_is_explained():
 
 
 def island_mini_and_expanded():
-    start()
+    ensure_playing()
+    tab("Pengaturan")
+    scroll_to("Tampilkan di atas aplikasi lain")
     tap("Tampilkan di atas aplikasi lain")
     tap("Buka pengaturan izin")
     time.sleep(2)
@@ -711,7 +726,7 @@ def island_opens_app_and_hides():
     sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
     time.sleep(3)
     assert gone, "pill kept while the screen is off"
-    sh("cmd media_session dispatch pause")
+    media("pause")
     time.sleep(24)
     assert island_window() is None, "pill stays long after pausing"
     return "opens the app, hides inside it, with the screen off and 20 s after pausing"
@@ -746,6 +761,7 @@ def themes():
 
 
 def rotation():
+    ensure_playing()
     sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
     time.sleep(3)
     try:
@@ -792,7 +808,7 @@ def large_text():
 
 # studio
 
-def media(kind):
+def saved_files(kind):
     ext, folder = ("mp4", "Movies") if kind == "Video MP4" else (kind.lower(), "Pictures")
     return set(sh(f"ls /sdcard/{folder}/Kmusic/*.{ext} 2>/dev/null").split())
 
@@ -874,9 +890,9 @@ def studio_templates():
             sh(f"input swipe {int(w * 0.75)} {y} {int(w * 0.4)} {y} 300")
             time.sleep(0.8)
         tap(name)
-        before = media("PNG")
+        before = saved_files("PNG")
         export("PNG")
-        assert len(media("PNG")) == len(before) + 1, f"{name}: no file"
+        assert len(saved_files("PNG")) == len(before) + 1, f"{name}: no file"
         made += 1
         for _ in range(9):
             swipe(-0.25)
@@ -887,12 +903,12 @@ def studio_templates():
 
 def export(kind, seconds=30):
     scroll_to("Simpan ke galeri", tries=16)
-    before = media(kind)
+    before = saved_files(kind)
     tap(kind)
     begin = time.time()
     tap("Simpan ke galeri")
     while time.time() - begin < seconds:
-        if len(media(kind)) > len(before):
+        if len(saved_files(kind)) > len(before):
             time.sleep(1)
             return time.time() - begin
         time.sleep(0.7)
@@ -904,7 +920,7 @@ def studio_jpg_and_mp4():
     export("JPG")
     took = export("Video MP4", 170)
     shot("exported")
-    path = sorted(media("Video MP4"))[-1]
+    path = sorted(saved_files("Video MP4"))[-1]
     adb("pull", path, f"{OUT}/video.mp4", timeout=120)
     info = json.loads(subprocess.run(
         ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,nb_read_frames,duration", "-of", "json", f"{OUT}/video.mp4"],
@@ -930,7 +946,8 @@ GROUPS = {
              now_playing_and_queue, playlist, restore_after_kill, recents_and_recommendations, memory_and_cpu],
     "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik"),
                 stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
-                youtube_asks_first, youtube_wrong_key, youtube_foreground_only, youtube_live, slow_network, offline],
+                slow_network, offline],
+    "youtube": [youtube_asks_first, youtube_wrong_key, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
     "studio": [local_file, studio_open, studio_templates, studio_jpg_and_mp4, studio_share],
 }

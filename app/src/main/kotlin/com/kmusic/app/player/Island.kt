@@ -6,8 +6,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.os.PowerManager
+import android.os.Build
 import android.provider.Settings.canDrawOverlays
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import androidx.compose.animation.core.MutableTransitionState
@@ -33,6 +35,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+
+/** Android 8.0 keeps answering "no" for a while after the permission is given; there, only trying tells. */
+fun canFloat(context: Context): Boolean = canDrawOverlays(context) || Build.VERSION.SDK_INT == 26 && runCatching {
+    val windows = context.applicationContext.getSystemService(WindowManager::class.java)
+    val probe = View(context.applicationContext)
+    val flags = LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE
+    windows.addView(probe, LayoutParams(1, 1, LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT))
+    windows.removeViewImmediate(probe)
+}.isSuccess
 
 /**
  * The floating pill over other apps. It exists only while music plays, the app is in the
@@ -77,7 +88,7 @@ class Island(private val service: Context, private val player: Player, private v
 
     private fun show() {
         window?.let { it.shown.targetState = true; return } // caught while fading out
-        if (!canDrawOverlays(service)) return
+        if (!canFloat(service)) return
         window = Window().also { it.open() }
     }
 

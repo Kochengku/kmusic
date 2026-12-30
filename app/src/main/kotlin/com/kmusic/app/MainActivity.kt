@@ -243,8 +243,8 @@ private fun RowScope.Tabs(nav: NavHostController) {
     val entry by nav.currentBackStackEntryAsState()
     // Detail pages belong to no tab, so no tab lights up there.
     val route = entry?.destination?.route
-    // Five labels share one line; past 120% they would be cut off, so they stop growing there.
-    val label = 11.sp * minOf(1f, 1.2f / LocalDensity.current.fontScale)
+    // Five labels share one line; past 110% they would be cut off, so they stop growing there.
+    val label = 11.sp * minOf(1f, 1.1f / LocalDensity.current.fontScale)
     Tab.entries.forEach { tab ->
         val on = route == tab.route
         val color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
