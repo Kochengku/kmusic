@@ -7,12 +7,14 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.PowerManager
 import android.util.AtomicFile
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -188,6 +190,15 @@ class PlaybackService : MediaSessionService() {
             if (shuffleModeEnabled) shuffleFromCurrent()
         }
 
+        /** Without a usable audio track the player would run on in silence and report no error. */
+        override fun onTracksChanged(tracks: Tracks) {
+            if (tracks.isEmpty || tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) return
+            val track = player.currentMediaItem?.trackOrNull() ?: return
+            Log.w("Kmusic", "no playable audio: " + tracks.groups.joinToString { "${it.getTrackFormat(0)} support ${it.getTrackSupport(0)}" })
+            recovery?.cancel()
+            recovery = scope.launch { recover(track) }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             val track = player.currentMediaItem?.trackOrNull() ?: return
             if (!online() && track.streamUrl.startsWith("https")) {
@@ -229,6 +240,7 @@ class PlaybackService : MediaSessionService() {
                 player.seekToNextMediaItem()
             }
             else -> {
+                player.pause()
                 app.messages.tryEmit("\"${track.title}\" tidak bisa diputar")
                 return
             }

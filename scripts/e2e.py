@@ -131,6 +131,8 @@ def wait_playing(seconds=40):
             return
         time.sleep(1)
     shot("not_playing")
+    with open(f"{OUT}/not_playing.txt", "w") as f:
+        f.write(sh("dumpsys audio") + adb("logcat", "-d", "--pid=" + sh(f"pidof {PKG}").strip(), timeout=120)[-60000:])
     raise AssertionError(f"not playing: session {session()}, audible {audible()}")
 
 
@@ -889,18 +891,27 @@ def pick_file(name, attempts=3):
 
 
 def local_file():
+    return play_file("ketukan.mp3", "Ketukan Uji")
+
+
+def local_ogg():
+    """Wikimedia Commons serves Ogg Vorbis; this checks the format without depending on that site."""
+    return play_file("nada.ogg", "Nada Ogg")
+
+
+def play_file(name, title):
     fresh()
     sh("mkdir -p /sdcard/Download /sdcard/Pictures")
-    adb("push", "e2e-in/ketukan.mp3", "/sdcard/Download/ketukan.mp3")
+    adb("push", f"e2e-in/{name}", f"/sdcard/Download/{name}")
     adb("push", "e2e-in/foto.jpg", "/sdcard/Pictures/foto.jpg")
-    for f in ("Download/ketukan.mp3", "Pictures/foto.jpg"):
+    for f in (f"Download/{name}", "Pictures/foto.jpg"):
         assert "No such" not in sh(f"ls /sdcard/{f} 2>&1"), f"{f} did not arrive"
         sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/{f}")
     sh("content call --uri content://media/ --method scan_volume --arg external_primary")
     time.sleep(5)
     tab("Koleksi"); tap("File lokal"); tap("Pilih file")
-    pick_file("ketukan")
-    wait("Ketukan Uji", 15)
+    pick_file(name.split(".")[0])
+    wait(title, 15)
     shot("local")
     tap("Putar semua")
     wait_playing()
@@ -1002,7 +1013,7 @@ GROUPS = {
                slow_network, offline],
     "youtube": [youtube_asks_first, youtube_wrong_key, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
-    "studio": [local_file, studio_open, studio_jpg_and_mp4, studio_share],
+    "studio": [local_ogg, local_file, studio_open, studio_jpg_and_mp4, studio_share],
     "studio-1": [local_file, studio_open, templates_1],
     "studio-2": [local_file, studio_open, templates_2],
 }
