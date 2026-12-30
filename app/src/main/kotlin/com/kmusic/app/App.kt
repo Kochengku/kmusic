@@ -36,6 +36,7 @@ import java.io.File
 
 val Context.app: App get() = applicationContext as App
 
+@OptIn(UnstableApi::class)
 class App : Application(), SingletonImageLoader.Factory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings by lazy { Settings(this) }
@@ -54,7 +55,6 @@ class App : Application(), SingletonImageLoader.Factory {
 
     val lowRam by lazy { (getSystemService(ACTIVITY_SERVICE) as ActivityManager).isLowRamDevice }
 
-    @get:OptIn(UnstableApi::class)
     val audioCache by lazy {
         SimpleCache(File(cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(100L * 1024 * 1024), StandaloneDatabaseProvider(this))
     }
@@ -78,12 +78,10 @@ class App : Application(), SingletonImageLoader.Factory {
         .crossfade(180)
         .build()
 
-    @OptIn(UnstableApi::class)
     suspend fun cacheBytes(): Long = withContext(Dispatchers.IO) {
         audioCache.cacheSpace + library.http.cache.size() + (SingletonImageLoader.get(this@App).diskCache?.size ?: 0)
     }
 
-    @OptIn(UnstableApi::class)
     suspend fun clearCache() = withContext(Dispatchers.IO) {
         audioCache.keys.toList().forEach { audioCache.removeResource(it) }
         library.http.cache.evictAll()

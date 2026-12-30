@@ -44,7 +44,7 @@ class StudioRenderer(
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val camera = Camera()
-    private val matrix = Matrix()
+    private val warp = Matrix()
     private val path = Path()
     private val dots = Random(7).let { r -> List(34) { floatArrayOf(r.nextFloat(), r.nextFloat(), 2f + r.nextFloat() * 5f, 1f + r.nextInt(2), r.nextFloat()) } }
 
@@ -378,11 +378,11 @@ class StudioRenderer(
         camera.setLocation(0f, 0f, -26f)
         camera.rotateX(rx)
         camera.rotateY(ry)
-        camera.getMatrix(matrix)
+        camera.getMatrix(warp)
         camera.restore()
-        matrix.preTranslate(-cx, -cy)
-        matrix.postTranslate(cx, cy)
-        val m = Matrix(matrix)
+        warp.preTranslate(-cx, -cy)
+        warp.postTranslate(cx, cy)
+        val m = Matrix(warp)
         withSave { concat(m); block() }
     }
 
@@ -409,9 +409,9 @@ class StudioRenderer(
 
     private fun textured(b: Bitmap, k: Float, x: Float, y: Float) {
         fill.reset(Color.BLACK)
-        matrix.setScale(k, k)
-        matrix.postTranslate(x, y)
-        fill.shader = shaders.getOrPut(b) { BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }.apply { setLocalMatrix(matrix) }
+        warp.setScale(k, k)
+        warp.postTranslate(x, y)
+        fill.shader = shaders.getOrPut(b) { BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }.apply { setLocalMatrix(warp) }
     }
 
     /** The blurred photo as background; it moves against the photo, which gives the depth. */

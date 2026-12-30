@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,7 +70,7 @@ fun IslandPill(
     val track = state.track
     // The window takes its final size before growing and after shrinking, so it is laid out twice and not on every frame.
     var roomy by remember { mutableStateOf(false) }
-    var touches by remember { mutableStateOf(0) }
+    var touches by remember { mutableIntStateOf(0) }
     LaunchedEffect(expanded) { if (expanded) roomy = true else { delay(320); roomy = false } }
     LaunchedEffect(expanded, touches) { if (expanded) { delay(6_000); onExpand(false) } }
     val progress = remember { mutableLongStateOf(0L) }

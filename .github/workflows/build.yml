@@ -5,7 +5,7 @@ on:
     tags: ["v*"]
   pull_request:
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.sha }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -97,3 +97,27 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v5
         with: { name: "e2e-${{ matrix.api }}-${{ matrix.group }}", path: e2e-out }
+
+  # A tag becomes a release only when every test above has passed.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, apk, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { name: apk, path: out }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          test -f out/app-release.apk  # an unsigned build has another name and must not be released
+          tool="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)"
+          "$tool/apksigner" verify out/app-release.apk
+          "$tool/aapt2" dump badging out/app-release.apk | grep "versionName='${TAG#v}'"
+          mv out/app-release.apk "Kmusic-${TAG#v}.apk"
+          mv out/app-debug.apk "Kmusic-${TAG#v}-debug.apk"
+          sha256sum Kmusic-*.apk | tee SHA256SUMS.txt
+          gh release create "$TAG" Kmusic-*.apk SHA256SUMS.txt --title "Kmusic ${TAG#v}" --notes-file docs/release-notes.md

@@ -41,28 +41,34 @@ class PlayerLink(private val context: Context) {
     private inline fun use(block: MediaController.() -> Unit) { controller?.block() }
 
     /** Starts a list in its own order; songs without a playable address are left out. */
-    fun play(tracks: List<Track>, index: Int = 0) = use {
-        val good = tracks.filter { isPlayableUrl(it.streamUrl) }
-        if (good.isEmpty()) return
-        shuffleModeEnabled = false
-        setMediaItems(good.map { it.toMediaItem() }, good.indexOf(tracks.getOrNull(index)).coerceAtLeast(0), 0)
-        prepare()
-        play()
+    fun play(tracks: List<Track>, index: Int = 0) {
+        controller?.run {
+            val good = tracks.filter { isPlayableUrl(it.streamUrl) }
+            if (good.isEmpty()) return
+            shuffleModeEnabled = false
+            setMediaItems(good.map { it.toMediaItem() }, good.indexOf(tracks.getOrNull(index)).coerceAtLeast(0), 0)
+            prepare()
+            play()
+        }
     }
 
-    fun shuffle(tracks: List<Track>) = use {
-        if (tracks.isEmpty()) return
-        play(tracks, Random.nextInt(tracks.size))
-        shuffleModeEnabled = true
+    fun shuffle(tracks: List<Track>) {
+        controller?.run {
+            if (tracks.isEmpty()) return
+            play(tracks, Random.nextInt(tracks.size))
+            shuffleModeEnabled = true
+        }
     }
 
     fun playNext(track: Track) = insert(track, next = true)
     fun enqueue(track: Track) = insert(track, next = false)
 
-    private fun insert(track: Track, next: Boolean) = use {
-        if (!isPlayableUrl(track.streamUrl)) return
-        if (mediaItemCount == 0) return play(listOf(track))
-        addMediaItem(if (next) currentMediaItemIndex + 1 else mediaItemCount, track.toMediaItem())
+    private fun insert(track: Track, next: Boolean) {
+        controller?.run {
+            if (!isPlayableUrl(track.streamUrl)) return
+            if (mediaItemCount == 0) return play(listOf(track))
+            addMediaItem(if (next) currentMediaItemIndex + 1 else mediaItemCount, track.toMediaItem())
+        }
     }
 
     fun toggle() = use { toggle() }

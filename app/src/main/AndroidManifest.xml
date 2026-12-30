@@ -18,6 +18,7 @@
     <application
         android:name=".App"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/no_backup"
         android:icon="@mipmap/ic_launcher"
         android:label="Kmusic"
         android:localeConfig="@xml/locales"
