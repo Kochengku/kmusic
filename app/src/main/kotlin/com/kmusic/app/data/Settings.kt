@@ -7,7 +7,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 private val Context.store by preferencesDataStore("settings")
@@ -24,6 +26,8 @@ data class Prefs(
     val disabled: Set<String> = emptySet(),
     val jamendoId: String = "",
     val youtubeKey: String = "",
+    /** The user has accepted YouTube's terms; until then nothing is sent to YouTube. */
+    val youtubeAgreed: Boolean = false,
 ) {
     val calm get() = reduceMotion || batterySaver
     val streamHigh get() = highQuality && !batterySaver
@@ -40,6 +44,7 @@ class Settings(private val context: Context) {
         val DISABLED = stringSetPreferencesKey("disabled_sources")
         val JAMENDO_ID = stringPreferencesKey("jamendo_id")
         val YOUTUBE_KEY = stringPreferencesKey("youtube_key")
+        val YOUTUBE_AGREED = booleanPreferencesKey("youtube_agreed")
     }
 
     val flow: Flow<Prefs> = context.store.data.map { p ->
@@ -53,8 +58,12 @@ class Settings(private val context: Context) {
             disabled = p[DISABLED].orEmpty(),
             jamendoId = p[JAMENDO_ID].orEmpty(),
             youtubeKey = p[YOUTUBE_KEY].orEmpty(),
+            youtubeAgreed = p[YOUTUBE_AGREED] ?: false,
         )
     }
+        // DataStore holds a lock in its caller's thread during the first read. Started from the main thread,
+        // that froze the app when PlaybackService waited there for the same settings.
+        .flowOn(Dispatchers.IO)
 
     suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         context.store.edit { it[key] = value }

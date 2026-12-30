@@ -22,15 +22,23 @@ Pemutar musik bebas untuk Android 8 ke atas. Tanpa akun, iklan, dan pelacak.
 | Wikimedia Commons | Domain publik dan Creative Commons | Tidak |
 | Openverse | Katalog Jamendo dan Creative Commons | Tidak, tetapi dibatasi 10 pencarian baru per hari |
 | Jamendo | Katalog lengkap Jamendo dan liriknya | Client ID gratis milikmu |
-| YouTube | Pemutar resmi YouTube, dari tautan yang ditempel | Hanya untuk mencari dari dalam aplikasi |
+| YouTube | Pencarian video musik dan playlist publik, Trending Music, dan penjelajahan lewat YouTube Data API v3. Diputar di pemutar resmi YouTube | Ya, untuk mencari. Menempel tautan tidak perlu |
 | File lokal | Lagu yang kamu pilih dari HP | Tidak |
 
 Yang sengaja tidak bisa dilakukan:
 
 - **YouTube berhenti saat aplikasi ditutup.** Aturan YouTube melarang pemutaran di latar belakang.
-- **Lagu label besar tidak ada.** Sumber musik bebas memang tidak memilikinya.
+- **Lagu label besar tidak ada.** Sumber musik bebas memang tidak memilikinya. Video resminya bisa ditonton lewat YouTube.
 - **Internet Archive hanya menampilkan netlabel berlisensi.** Bagian unggahan umumnya berisi banyak lagu tanpa izin.
 - **Video dari Studio tidak bersuara.** Banyak lisensi melarang lagu dipasang ke video.
+
+### API key YouTube
+
+1. Di [Google Cloud Console](https://console.cloud.google.com/), buat proyek dan aktifkan **YouTube Data API v3**.
+2. Buat API key, lalu batasi hanya untuk YouTube Data API v3.
+3. Isi di Pengaturan > API key YouTube. Kunci hanya disimpan di HP-mu.
+
+Jatah gratisnya 100 pencarian per hari. Hasil pencarian yang sama dipakai ulang selama 24 jam, disimpan paling lama tujuh hari, dan halaman Trending tidak memakai jatah pencarian.
 
 ## Memasang
 
@@ -52,6 +60,8 @@ Uji emulator punya empat kelompok: `core`, `sources`, `system`, dan `studio`. Ke
 ### Tanda tangan rilis
 
 APK rilis ditandatangani di GitHub Actions memakai dua secret, `KMUSIC_KEYSTORE_BASE64` (berkas PKCS12, alias `kmusic`) dan `KMUSIC_KEYSTORE_PASSWORD`. Tanpa keduanya, `assembleRelease` menghasilkan APK tanpa tanda tangan yang tidak bisa dipasang.
+
+Secret `KMUSIC_YOUTUBE_KEY` bersifat opsional. Jika ada, kunci itu ikut di dalam APK sebagai kunci bersama, jadi batasi di Google Cloud ke paket `com.kmusic.app` beserta sidik jari SHA-1 tanda tangannya. Uji pencarian YouTube yang sebenarnya juga hanya berjalan bila secret ini ada.
 
 Tag `v*` membuat rilis baru, tetapi hanya setelah semua uji emulator lulus.
 

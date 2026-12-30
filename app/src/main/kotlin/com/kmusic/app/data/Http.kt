@@ -1,6 +1,7 @@
 package com.kmusic.app.data
 
 import android.content.Context
+import android.content.pm.PackageManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import okhttp3.Cache
@@ -10,14 +11,15 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 const val USER_AGENT = "Kmusic/1.0 (Android)"
 
-class HttpError(val code: Int) : IOException("HTTP $code")
+class HttpError(val code: Int, val body: String = "") : IOException("HTTP $code")
 
 /** Reads JSON from the sources. Answers are kept on disk and reused when the source is offline. */
-class Http(context: Context) {
+class Http(private val context: Context) {
     val cache = Cache(File(context.cacheDir, "api"), 20L * 1024 * 1024)
 
     private val client = OkHttpClient.Builder()
@@ -27,29 +29,73 @@ class Http(context: Context) {
         .addNetworkInterceptor { chain ->
             val response = chain.proceed(chain.request())
             if (!response.isSuccessful) return@addNetworkInterceptor response
-            // Openverse allows 10 anonymous searches a day, so its answers stay fresh for a day.
-            val age = if (chain.request().url.host == "api.openverse.org") 86_400 else 900
+            // Openverse allows 10 anonymous searches a day, and YouTube 100 per key, so their answers stay fresh for a day.
+            val age = if (chain.request().url.host in setOf("api.openverse.org", "www.googleapis.com")) 86_400 else 900
             response.newBuilder().removeHeader("Pragma").removeHeader("Vary")
                 .header("Cache-Control", "max-age=$age").build()
         }
         .build()
 
-    suspend fun json(url: String): JSONObject = runInterruptible(Dispatchers.IO) {
+    /**
+     * YouTube data may be kept for 30 days at most. It lives in a folder named after the current week,
+     * and folders of earlier weeks are deleted, so nothing gets older than seven days.
+     */
+    private val youtube by lazy {
+        val now = "youtube-" + System.currentTimeMillis() / 604_800_000
+        dropYouTube(except = now)
+        client.newBuilder().cache(Cache(File(context.cacheDir, now), 5L * 1024 * 1024)).build()
+    }
+
+    fun dropYouTube(except: String = "") {
+        context.cacheDir.listFiles { f -> f.name.startsWith("youtube-") && f.name != except }?.forEach { it.deleteRecursively() }
+    }
+
+    fun size(): Long = cache.size() + (youtube.cache?.size() ?: 0)
+
+    fun clear() {
+        cache.evictAll()
+        youtube.cache?.evictAll()
+    }
+
+    suspend fun json(url: String): JSONObject = load(client, Request.Builder().url(url).build())
+
+    /** The key travels in a header, so it never ends up in a stored address or a log. */
+    suspend fun youtube(url: String, key: String, cacheOnly: Boolean): JSONObject {
+        val request = Request.Builder().url(url).header("X-Goog-Api-Key", key)
+            .header("X-Android-Package", context.packageName).header("X-Android-Cert", signature).build()
+        if (!cacheOnly) return load(youtube, request)
+        return try {
+            runInterruptible(Dispatchers.IO) { read(youtube, request.newBuilder().cacheControl(CacheControl.FORCE_CACHE).build()) }
+        } catch (_: HttpError) {
+            throw YouTubeError("Jatah pencarian YouTube hari ini habis. Kembali tersedia sekitar pukul 15.00 WIB", quota = true)
+        }
+    }
+
+    /** Lets Google accept a key that is locked to this app and its signature. */
+    @Suppress("DEPRECATION")
+    private val signature: String by lazy {
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+        val bytes = MessageDigest.getInstance("SHA-1").digest(info.signatures!![0].toByteArray())
+        bytes.joinToString("") { "%02X".format(it) }
+    }
+
+    private suspend fun load(client: OkHttpClient, request: Request): JSONObject = runInterruptible(Dispatchers.IO) {
         try {
-            read(Request.Builder().url(url).build())
+            read(client, request)
         } catch (e: IOException) {
             try {
-                read(Request.Builder().url(url).cacheControl(CacheControl.FORCE_CACHE).build())
+                read(client, request.newBuilder().cacheControl(CacheControl.FORCE_CACHE).build())
             } catch (_: IOException) {
                 throw e
             }
         }
     }
 
-    private fun read(request: Request): JSONObject = client.newCall(request).execute().use {
-        if (!it.isSuccessful) throw HttpError(it.code)
+    private fun read(client: OkHttpClient, request: Request): JSONObject = client.newCall(request).execute().use {
+        val body = it.body.string()
+        if (!it.isSuccessful) throw HttpError(it.code, body)
         try {
-            JSONObject(it.body.string())
+            JSONObject(body)
         } catch (e: org.json.JSONException) {
             throw IOException("Jawaban sumber tidak terbaca", e)
         }

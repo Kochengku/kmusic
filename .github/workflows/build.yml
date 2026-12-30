@@ -42,6 +42,8 @@ jobs:
             echo "KMUSIC_KEYSTORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
           fi
       - run: ./gradlew assembleDebug assembleRelease --stacktrace
+        env:
+          KMUSIC_YOUTUBE_KEY: ${{ secrets.KMUSIC_YOUTUBE_KEY }}
       - name: Collect
         run: |
           mkdir out
@@ -82,7 +84,16 @@ jobs:
           # A 120 BPM click for the local file and beat tests, and a public domain NASA photo.
           ffmpeg -v error -f lavfi -i "aevalsrc='0.8*sin(2*PI*90*t)*exp(-9*mod(t,0.5))':d=60" -metadata title="Ketukan Uji" -metadata artist="Kmusic" e2e-in/ketukan.mp3
           curl -fsSL -A "Kmusic-CI/1.0" https://upload.wikimedia.org/wikipedia/commons/9/97/The_Earth_seen_from_Apollo_17.jpg | ffmpeg -v error -i - -vf scale=1600:-1 e2e-in/foto.jpg
+      - name: What the sources answer to this machine
+        if: matrix.group == 'sources'
+        run: |
+          for a in "Kmusic/1.0 (Android)" "Mozilla/5.0 (Linux; Android 15) Kmusic/1.0" "KmusicApp/1.0"; do
+            curl -sS -A "$a" -o body -w "commons, $a: %{http_code}\n" "https://commons.wikimedia.org/w/api.php?action=query&format=json&list=search&srsearch=piano&srlimit=1" || true
+            head -c 300 body; echo
+          done
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          KMUSIC_LIVE_YOUTUBE: ${{ secrets.KMUSIC_YOUTUBE_KEY != '' }}
         with:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}

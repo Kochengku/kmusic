@@ -11,6 +11,8 @@ import xml.etree.ElementTree as ET
 
 PKG = "com.kmusic.app"
 GROUP = sys.argv[1]
+LIVE = os.environ.get("KMUSIC_LIVE_YOUTUBE") == "true"
+SKIP = "skipped: "
 OUT = f"e2e-out/{GROUP}"
 os.makedirs(OUT, exist_ok=True)
 results = []
@@ -150,15 +152,41 @@ def crashes():
     return [l for l in log.splitlines() if PKG in l]
 
 
+def first_song(seconds=40):
+    """The menu button of the first song that is clear of the dock."""
+    _, h = size()
+    end = time.time() + seconds
+    while time.time() < end:
+        n = next((n for n in nodes() if n[1].startswith("Pilihan untuk") and n[2][3] < h * 0.78), None)
+        if n:
+            return n
+        swipe(0.25)
+    raise AssertionError(f"no song on screen; saw {[t or d for t, d, *_ in nodes() if t or d][:40]}")
+
+
+def tap_song(row):
+    b = row[2]
+    sh(f"input tap {b[0] - 300} {(b[1] + b[3]) // 2}")
+
+
 def search(query):
     tab("Cari")
+    for _ in range(8):  # the field scrolls away with the results
+        if any(n[3] == "android.widget.EditText" for n in nodes()):
+            break
+        swipe(-0.25)
+    if find("Hapus teks"):
+        tap("Hapus teks")
     box = next(n for n in nodes() if n[3] == "android.widget.EditText")[2]
     sh(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}")
     time.sleep(1)
-    sh("input keyevent KEYCODE_MOVE_END; input keyevent " + " ".join(["67"] * 40))
     sh(f"input text '{query.replace(' ', '%s')}'")
     sh("input keyevent 66")
     time.sleep(2)
+    # A key event, unlike a finger, gives the field its focus back, and with it the keyboard.
+    if "mInputShown=true" in sh("dumpsys input_method"):
+        sh("input keyevent KEYCODE_BACK")
+        time.sleep(1)
 
 
 def test(fn):
@@ -175,6 +203,15 @@ def test(fn):
         shot("FAIL_" + fn.__name__)
         with open(f"{OUT}/FAIL_{fn.__name__}.log", "w") as f:
             f.write(adb("logcat", "-d", "-t", "1500"))
+        if find("isn't responding", exact=False):
+            adb("root")
+            time.sleep(2)
+            adb("wait-for-device")
+            adb("pull", "/data/anr", f"{OUT}/anr_{fn.__name__}")
+        # The next test starts from the app's own first page, whatever this one left behind.
+        sh(f"am force-stop com.google.android.documentsui; am force-stop com.android.documentsui; am force-stop {PKG}")
+        sh("input keyevent KEYCODE_HOME")
+        start()
     results.append(dict(test=fn.__name__, ok=ok, note=str(note)[:900], seconds=round(time.time() - begin)))
     print(("PASS " if ok else "FAIL ") + fn.__name__, note, flush=True)
 
@@ -212,8 +249,7 @@ def play_from_home_and_background():
     for _ in range(9):
         swipe(-0.25)
     scroll_to("Trending global")
-    row = next(n for n in nodes() if n[1].startswith("Pilihan untuk"))[2]
-    sh(f"input tap {row[0] - 300} {(row[1] + row[3]) // 2}")
+    tap_song(first_song())
     wait_playing()
     title = session()[2]
     shot("mini_player")
@@ -271,7 +307,7 @@ def notification_controls():
 
 def audio_focus():
     if SDK < 28:
-        return "skipped: this Android has no shell command to start a call-like interruption"
+        return SKIP + "this Android has no shell command to start a call-like interruption"
     adb("emu", "gsm", "call", "5551234")
     time.sleep(6)
     during = session()[0]
@@ -399,17 +435,10 @@ def stream(source, query):
     def run():
         search(query)
         chip(source)
-        end = time.time() + 35
-        row = None
-        while time.time() < end and not row:
-            row = next((n for n in nodes() if n[1].startswith("Pilihan untuk")), None)
-            if not row:
-                swipe(0.3)
-        assert row, f"no songs from {source}"
+        row = first_song()
         shot("search_" + source.split()[0].lower())
         old = session()[2]
-        b = row[2]
-        sh(f"input tap {b[0] - 300} {(b[1] + b[3]) // 2}")
+        tap_song(row)
         end = time.time() + 15
         while session()[2] == old and time.time() < end:
             time.sleep(0.5)
@@ -481,9 +510,65 @@ def jamendo_bad_key_is_explained():
     return find("Jamendo: ", exact=False)[0]
 
 
+def youtube_asks_first():
+    fresh()
+    scroll_to("Musik di YouTube"); tap("Musik di YouTube")
+    wait("Setuju dan lanjutkan")
+    shot("youtube_consent")
+    tap("Setuju dan lanjutkan")
+    wait("Buka Pengaturan" if not LIVE else "Trending Indonesia")
+    tap("Kembali")
+    return "nothing is loaded before the terms are accepted"
+
+
+def youtube_wrong_key():
+    tab("Pengaturan")
+    scroll_to("API key YouTube")
+    tap("API key YouTube")
+    box = next(n for n in nodes() if n[3] == "android.widget.EditText")[2]
+    sh(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}; input text salah123")
+    tap("Simpan")
+    search("gamelan")
+    first_song()  # the other sources are not held up
+    for _ in range(8):
+        swipe(-0.25)
+    chip("YouTube")
+    wait("API key YouTube tidak valid", exact=False)
+    shot("youtube_wrong_key")
+    chip("Semua")
+    return "Google's answer is explained and the other sources still answer"
+
+
+def youtube_live():
+    if not LIVE:
+        return SKIP + "no KMUSIC_YOUTUBE_KEY in this build"
+    fresh()
+    notes = []
+    scroll_to("Musik di YouTube"); tap("Musik di YouTube")
+    tap("Setuju dan lanjutkan")
+    wait("· YouTube", 30, exact=False)
+    time.sleep(3)
+    shot("youtube_trending")
+    tap("Kembali")
+    for q in ("dewa 19", "coldplay"):
+        search(q)
+        chip("YouTube")
+        wait("· YouTube", 30, exact=False)
+        time.sleep(3)
+        shot("youtube_" + q.split()[0])
+        rows = [t for t, *_ in nodes() if t.endswith("· YouTube")]
+        assert any(re.match(r"\d+:\d\d", r) for r in rows), f"no durations: {rows}"
+        notes.append(f"{q}: {len(rows)} on screen")
+        chip("Semua")
+    return "; ".join(notes)
+
+
 def youtube_foreground_only():
     search("https://youtu.be/aqz-KE-bpKQ")
     tap("Putar")
+    time.sleep(1)
+    if find("Setuju dan lanjutkan"):
+        tap("Setuju dan lanjutkan")
     wait("Buka di YouTube")
     time.sleep(10)
     shot("youtube")
@@ -539,9 +624,7 @@ def play_something():
     fresh()
     tab("Cari")
     search("lofi")
-    wait("Pilihan untuk", 40, exact=False)
-    b = next(n for n in nodes() if n[1].startswith("Pilihan untuk"))[2]
-    sh(f"input tap {b[0] - 300} {(b[1] + b[3]) // 2}")
+    tap_song(first_song())
     wait_playing()
 
 
@@ -714,7 +797,7 @@ def media(kind):
     return set(sh(f"ls /sdcard/{folder}/Kmusic/*.{ext} 2>/dev/null").split())
 
 
-def pick_file(name, attempts=2):
+def pick_file(name, attempts=3):
     """The system file or photo picker looks different on every Android version."""
     time.sleep(3)
     shot("picker")
@@ -726,6 +809,9 @@ def pick_file(name, attempts=2):
         if thumb:
             n = thumb
             break
+        if find("Show roots"):  # "Recent" can stay empty; the folder itself never does
+            tap("Show roots")
+            tap("Downloads", near_bottom=True)
         time.sleep(2)
     assert n, f"picker shows {[t or d for t, d, *_ in nodes()][:30]}"
     b = n[2]
@@ -746,8 +832,10 @@ def local_file():
     adb("push", "e2e-in/ketukan.mp3", "/sdcard/Download/ketukan.mp3")
     adb("push", "e2e-in/foto.jpg", "/sdcard/Pictures/foto.jpg")
     for f in ("Download/ketukan.mp3", "Pictures/foto.jpg"):
+        assert "No such" not in sh(f"ls /sdcard/{f} 2>&1"), f"{f} did not arrive"
         sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/{f}")
-    time.sleep(2)
+    sh("content call --uri content://media/ --method scan_volume --arg external_primary")
+    time.sleep(5)
     tab("Koleksi"); tap("File lokal"); tap("Pilih file")
     pick_file("ketukan")
     wait("Ketukan Uji", 15)
@@ -842,7 +930,7 @@ GROUPS = {
              now_playing_and_queue, playlist, restore_after_kill, recents_and_recommendations, memory_and_cpu],
     "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik"),
                 stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
-                youtube_foreground_only, slow_network, offline],
+                youtube_asks_first, youtube_wrong_key, youtube_foreground_only, youtube_live, slow_network, offline],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
     "studio": [local_file, studio_open, studio_templates, studio_jpg_and_mp4, studio_share],
 }
@@ -855,5 +943,6 @@ for t in GROUPS[GROUP]:
 with open(f"{OUT}/results.json", "w") as f:
     json.dump(dict(group=GROUP, sdk=SDK, results=results), f, indent=1)
 failed = [r["test"] for r in results if not r["ok"]]
-print(f"{len(results) - len(failed)}/{len(results)} passed on Android SDK {SDK}" + (f"; failed: {', '.join(failed)}" if failed else ""))
+skipped = [r["test"] for r in results if r["note"].startswith(SKIP)]
+print(f"{len(results) - len(failed) - len(skipped)}/{len(results)} passed, {len(skipped)} skipped on Android SDK {SDK}" + (f"; failed: {', '.join(failed)}" if failed else ""))
 sys.exit(1 if failed else 0)

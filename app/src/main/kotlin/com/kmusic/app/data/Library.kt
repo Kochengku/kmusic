@@ -6,6 +6,8 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.util.Log
+import com.kmusic.app.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -20,6 +22,7 @@ class Library(private val context: Context, val http: Http, val dao: MusicDao, p
     val audius = Audius(http)
     val archive = Archive(http)
     val jamendo = Jamendo(http) { settings.flow.first().jamendoId }
+    val youtube = YouTube(http) { settings.flow.first().run { youtubeKey.ifEmpty { BuildConfig.YOUTUBE_KEY } } }
     private val sources: Map<Source, MusicSource> = mapOf(
         Source.AUDIUS to audius, Source.ARCHIVE to archive, Source.COMMONS to Commons(http),
         Source.JAMENDO to jamendo, Source.OPENVERSE to Openverse(http),
@@ -110,6 +113,7 @@ inline fun <T> attempt(block: () -> T): Result<T> = try {
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
+    Log.w("Kmusic", "$e ${(e as? HttpError)?.body?.take(200).orEmpty()}")
     Result.failure(e)
 }
 

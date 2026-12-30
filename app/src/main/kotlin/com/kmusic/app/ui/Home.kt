@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +58,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -67,8 +73,6 @@ val Genres = listOf("Electronic", "Hip-Hop/Rap", "Lo-Fi", "House", "R&B/Soul", "
 data class HomeState(
     val indonesia: List<Album>? = null,
     val global: List<Track>? = null,
-    val genre: String = "",
-    val forYou: List<Track> = emptyList(),
     val fresh: List<Track>? = null,
     val artists: List<Artist>? = null,
     val playlists: List<Album>? = null,
@@ -80,18 +84,39 @@ data class HomeState(
 
 class HomeVm(private val library: Library, private val prefs: StateFlow<Prefs?>) : ViewModel() {
     val state = MutableStateFlow(HomeState())
+    /** The most played genre and songs from it. */
+    val recommended = MutableStateFlow("" to emptyList<Track>())
+    private val tries = MutableStateFlow(0)
     val recent = library.dao.recent(8)
 
     init {
+        val disabled = prefs.filterNotNull().map { it.disabled }.distinctUntilChanged()
         viewModelScope.launch {
-            prefs.filterNotNull().map { it.disabled }.distinctUntilChanged().collectLatest { load(it) }
+            combine(disabled, tries) { off, _ -> off }.collectLatest { off ->
+                state.value = HomeState()
+                var wait = 1_000L
+                while (true) {
+                    load(off)
+                    if (!state.value.offline) break
+                    // The network may only be a moment away. Keep trying, but never while the page is out of sight.
+                    delay(wait)
+                    wait = (wait * 3).coerceAtMost(30_000)
+                    state.subscriptionCount.first { it > 0 }
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(disabled, library.dao.topGenre().distinctUntilChanged()) { off, genre -> genre.takeIf { Source.AUDIUS.name !in off } }
+                .distinctUntilChanged().collectLatest { genre ->
+                    val list = if (genre == null) emptyList() else attempt { library.audius.trending(genre) }.getOrDefault(emptyList())
+                    recommended.value = genre.orEmpty() to list
+                }
         }
     }
 
-    fun retry() { viewModelScope.launch { load(prefs.value?.disabled.orEmpty()) } }
+    fun retry() = tries.update { it + 1 }
 
-    private suspend fun load(disabled: Set<String>) = kotlinx.coroutines.coroutineScope {
-        state.value = HomeState()
+    private suspend fun load(disabled: Set<String>) = coroutineScope {
         fun <T> part(source: Source, fetch: suspend () -> List<T>, put: HomeState.(List<T>) -> HomeState) = launch {
             val list = if (source.name in disabled) emptyList() else attempt { fetch() }.getOrDefault(emptyList())
             state.update { it.put(list) }
@@ -103,13 +128,6 @@ class HomeVm(private val library: Library, private val prefs: StateFlow<Prefs?>)
         part(Source.AUDIUS, { library.audius.trendingPlaylists() }) { copy(playlists = it) }
         part(Source.AUDIUS, { library.audius.underground() }) { copy(discover = it) }
         part(Source.ARCHIVE, { library.archive.newIndonesia() }) { copy(newIndonesia = it) }
-        launch {
-            library.dao.topGenre().distinctUntilChanged().collectLatest { genre ->
-                if (genre == null || Source.AUDIUS.name in disabled) return@collectLatest
-                val list = attempt { library.audius.trending(genre) }.getOrDefault(emptyList())
-                state.update { it.copy(genre = genre, forYou = list) }
-            }
-        }
     }
 }
 
@@ -127,8 +145,10 @@ fun HomeScreen() {
     val app = LocalContext.current.app
     val vm = viewModel { HomeVm(app.library, app.prefs) }
     val state by vm.state.collectAsStateWithLifecycle()
+    val (genre, forYou) = vm.recommended.collectAsStateWithLifecycle().value
     val recent by vm.recent.collectAsStateWithLifecycle(emptyList())
     val actions = LocalActions.current
+    val youtube = Source.YOUTUBE.name !in app.prefs.collectAsStateWithLifecycle().value?.disabled.orEmpty()
 
     LazyColumn(Modifier.fillMaxSize().padding(sideInsets()), contentPadding = screenPadding()) {
         item(key = "top") {
@@ -167,7 +187,21 @@ fun HomeScreen() {
             ranking(state.global)
         }
         item(key = "studio") { StudioCard { actions.go("studio") } }
-        if (state.forYou.isNotEmpty()) tracks("Untukmu", "Karena kamu sering memutar ${state.genre}", state.forYou)
+        if (youtube) item(key = "youtube") {
+            Row(
+                Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp).fillMaxWidth().heightIn(min = 72.dp).clip(CardShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable { actions.go("youtube") }.padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                YouTubeMark()
+                Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                    Text("Musik di YouTube", style = MaterialTheme.typography.titleMedium)
+                    Text("Video musik yang sedang trending", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Glyph(R.drawable.ic_chevron_right, null, tint = MaterialTheme.colorScheme.outline, size = 20.dp)
+            }
+        }
+        if (forYou.isNotEmpty()) tracks("Untukmu", "Karena kamu sering memutar $genre", forYou)
         if (!state.offline) {
             tracks("Rilisan baru", "Baru diunggah artis di Audius", state.fresh)
             artists(state.artists)
@@ -250,7 +284,7 @@ private fun RecentTile(track: Track, modifier: Modifier, onClick: () -> Unit) = 
 private fun StudioCard(onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.padding(start = 20.dp, end = 20.dp, top = 32.dp).fillMaxWidth().height(116.dp).clip(CardShape)
+        Modifier.padding(start = 20.dp, end = 20.dp, top = 32.dp).fillMaxWidth().heightIn(min = 116.dp).height(IntrinsicSize.Min).clip(CardShape)
             .background(colors.primaryContainer).clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {

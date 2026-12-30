@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
@@ -150,7 +151,9 @@ private fun Shell(link: PlayerLink, prefs: Prefs, open: Boolean, setOpen: (Boole
     }
     val glass = if (blurSupported() && !app.lowRam && !prefs.batterySaver) rememberGraphicsLayer() else null
     var dock by remember { mutableIntStateOf(0) }
-    val dockSpace = with(LocalDensity.current) { dock.toDp() }
+    // Nothing may cover YouTube's player, so the dock leaves while a video is open.
+    val watching = nav.currentBackStackEntryAsState().value?.destination?.route?.startsWith("watch") == true
+    val dockSpace = if (watching) 0.dp else with(LocalDensity.current) { dock.toDp() }
 
     CompositionLocalProvider(
         LocalActions provides actions, LocalCalm provides prefs.calm, LocalGlass provides glass, LocalDockSpace provides dockSpace,
@@ -161,7 +164,7 @@ private fun Shell(link: PlayerLink, prefs: Prefs, open: Boolean, setOpen: (Boole
             Box(Modifier.fillMaxSize().glassSource(glass).background(MaterialTheme.colorScheme.background).imePadding()) {
                 Screens(nav, player, prefs.calm)
             }
-            Dock(nav, player, link, { setOpen(true) }, Modifier.align(Alignment.BottomCenter).onSizeChanged { dock = it.height })
+            if (!watching) Dock(nav, player, link, { setOpen(true) }, Modifier.align(Alignment.BottomCenter).onSizeChanged { dock = it.height })
             AnimatedVisibility(
                 open && player.track != null,
                 enter = if (prefs.calm) fadeIn(tween(120)) else slideInVertically(tween(320)) { it } + fadeIn(tween(160)),
@@ -211,7 +214,10 @@ private fun Screens(nav: NavHostController, player: PlayerState, calm: Boolean) 
             }
         }
         composable("playlist?id={id}", listOf(navArgument("id") { defaultValue = "0" })) { PlaylistScreen(it.arg("id").toLong(), back) }
-        composable("youtube?id={id}", listOf(navArgument("id") { defaultValue = "" })) { YouTubeScreen(it.arg("id"), back) }
+        composable("youtube") { YouTubeScreen(back) }
+        composable("watch?id={id}&list={list}&title={title}", listOf("id", "list", "title").map { navArgument(it) { defaultValue = "" } }) {
+            WatchScreen(it.arg("id"), it.arg("list") == "true", it.arg("title"), back)
+        }
         composable("page?name={name}", listOf(navArgument("name") { defaultValue = "" })) { TextPage(it.arg("name"), back) }
     }
 }
@@ -237,6 +243,8 @@ private fun RowScope.Tabs(nav: NavHostController) {
     val entry by nav.currentBackStackEntryAsState()
     // Detail pages belong to no tab, so no tab lights up there.
     val route = entry?.destination?.route
+    // Five labels share one line; past 120% they would be cut off, so they stop growing there.
+    val label = 11.sp * minOf(1f, 1.2f / LocalDensity.current.fontScale)
     Tab.entries.forEach { tab ->
         val on = route == tab.route
         val color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -245,7 +253,7 @@ private fun RowScope.Tabs(nav: NavHostController) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Glyph(if (on) tab.active else tab.icon, null, tint = color)
-            Text(tab.label, style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)), color = color, maxLines = 1)
+            Text(tab.label, style = MaterialTheme.typography.labelSmall, fontSize = label, color = color, maxLines = 1)
         }
     }
 }

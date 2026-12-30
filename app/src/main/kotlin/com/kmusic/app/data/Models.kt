@@ -10,7 +10,7 @@ enum class Source(val label: String, val about: String) {
     COMMONS("Wikimedia Commons", "Domain publik dan Creative Commons"),
     OPENVERSE("Openverse", "Katalog Jamendo dan Creative Commons, maksimal 10 pencarian baru per hari"),
     JAMENDO("Jamendo", "Perlu Client ID gratis milikmu"),
-    YOUTUBE("YouTube", "Pemutar resmi, hanya saat aplikasi terbuka"),
+    YOUTUBE("YouTube", "Video musik di pemutar resmi, hanya saat aplikasi terbuka"),
     LOCAL("File lokal", "Lagu di HP yang kamu pilih sendiri"),
 }
 

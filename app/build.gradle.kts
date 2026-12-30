@@ -16,6 +16,8 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
+        // Optional shared key, locked in Google Cloud to this app and its signature. Users can enter their own instead.
+        buildConfigField("String", "YOUTUBE_KEY", "\"${System.getenv("KMUSIC_YOUTUBE_KEY").orEmpty()}\"")
     }
 
     signingConfigs {

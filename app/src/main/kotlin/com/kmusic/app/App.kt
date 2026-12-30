@@ -64,7 +64,10 @@ class App : Application(), SingletonImageLoader.Factory {
         prefs
         scope.launch {
             delay(5_000) // housekeeping must not slow the start
-            withContext(Dispatchers.IO) { File(cacheDir, "studio").listFiles()?.forEach { it.delete() } }
+            withContext(Dispatchers.IO) {
+                File(cacheDir, "studio").listFiles()?.forEach { it.delete() }
+                library.http.size() // opening the YouTube cache removes answers of earlier weeks
+            }
             library.dao.trimPlays()
             library.dao.prune()
         }
@@ -79,12 +82,12 @@ class App : Application(), SingletonImageLoader.Factory {
         .build()
 
     suspend fun cacheBytes(): Long = withContext(Dispatchers.IO) {
-        audioCache.cacheSpace + library.http.cache.size() + (SingletonImageLoader.get(this@App).diskCache?.size ?: 0)
+        audioCache.cacheSpace + library.http.size() + (SingletonImageLoader.get(this@App).diskCache?.size ?: 0)
     }
 
     suspend fun clearCache() = withContext(Dispatchers.IO) {
         audioCache.keys.toList().forEach { audioCache.removeResource(it) }
-        library.http.cache.evictAll()
+        library.http.clear()
         SingletonImageLoader.get(this@App).run { diskCache?.clear(); memoryCache?.clear() }
     }
 }

@@ -77,8 +77,35 @@ class DataTest {
         listOf(
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ?t=3", "https://m.youtube.com/watch?app=x&v=dQw4w9WgXcQ",
             "https://youtube.com/shorts/dQw4w9WgXcQ",
-        ).forEach { assertEquals(it, "dQw4w9WgXcQ", youtubeVideoId(it)) }
-        assertNull(youtubeVideoId("lagu gamelan"))
+        ).forEach { assertEquals(it, "dQw4w9WgXcQ", youtubeLink(it)?.id) }
+        val list = youtubeLink("https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI")!!
+        assertTrue(list.playlist)
+        assertEquals("PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI", list.id)
+        listOf("lagu gamelan", "https://example.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/pendek").forEach { assertNull(it, youtubeLink(it)) }
+    }
+
+    // Written after the reference of videos.list and search.list, not recorded.
+    @Test fun youtubeAnswers() {
+        val (song, live) = youtubeVideos(JSONObject("""{"items":[
+            {"id":"aaaaaaaaaaa","snippet":{"title":"Lagu & Cinta","channelTitle":"Kanal","thumbnails":{"default":{"url":"https://i.ytimg.com/d.jpg"},"medium":{"url":"https://i.ytimg.com/m.jpg"}}},"contentDetails":{"duration":"PT1H2M3S"}},
+            {"id":"bbbbbbbbbbb","snippet":{"title":"Radio","channelTitle":"Kanal"},"contentDetails":{"duration":"P0D"}}]}"""))
+        assertEquals(Video("aaaaaaaaaaa", "Lagu & Cinta", "Kanal", "https://i.ytimg.com/m.jpg", 3_723_000), song)
+        assertEquals(0L, live.durationMs)
+        val lists = youtubePlaylists(JSONObject("""{"items":[{"id":{"kind":"youtube#playlist","playlistId":"PL123456789012"},
+            "snippet":{"title":"Rock &amp; Roll &#39;90","channelTitle":"Kanal","thumbnails":{"high":{"url":"https://i.ytimg.com/h.jpg"}}}},
+            {"id":{"kind":"youtube#video","videoId":"aaaaaaaaaaa"},"snippet":{}}]}"""))
+        assertEquals(listOf(Video("PL123456789012", "Rock & Roll '90", "Kanal", "https://i.ytimg.com/h.jpg", playlist = true)), lists)
+    }
+
+    @Test fun youtubeErrors() {
+        // Recorded from the API with a wrong key.
+        val wrongKey = """{"error":{"code":400,"message":"API key not valid.","errors":[{"domain":"global","reason":"badRequest"}],"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID","domain":"googleapis.com"},{"locale":"en-US"}]}}"""
+        assertTrue(youtubeError(400, wrongKey).message!!.contains("tidak valid"))
+        fun reason(r: String) = """{"error":{"code":403,"errors":[{"domain":"youtube.quota","reason":"$r"}]}}"""
+        assertTrue(youtubeError(403, reason("quotaExceeded")).quota)
+        assertTrue(youtubeError(429, "").quota)
+        assertFalse(youtubeError(403, reason("accessNotConfigured")).quota)
+        assertTrue(youtubeError(500, "<html>").message!!.contains("500"))
     }
 
     @Test fun envelopeIsScaled() {

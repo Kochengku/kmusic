@@ -93,7 +93,7 @@ fun SettingsScreen() {
         Source.entries.filter { it != Source.LOCAL }.forEach { s ->
             Toggle(s.label, s.about, s.name !in prefs.disabled) { app.scope.launch { app.settings.setSource(s, it) } }
             if (s == Source.JAMENDO) Link("Client ID Jamendo", if (prefs.jamendoId.isEmpty()) "Belum diisi" else "Sudah diisi") { key = s }
-            if (s == Source.YOUTUBE) Link("API key YouTube", if (prefs.youtubeKey.isEmpty()) "Opsional, untuk mencari video dari Kmusic" else "Sudah diisi") { key = s }
+            if (s == Source.YOUTUBE) Link("API key YouTube", if (prefs.youtubeKey.isNotEmpty()) "Sudah diisi" else if (prefs.hasYouTubeKey()) "Memakai kunci bersama. Isi milikmu untuk 100 pencarian sendiri per hari" else "Perlu diisi untuk mencari video dari Kmusic") { key = s }
         }
         SectionTitle("Penyimpanan")
         Link("Hapus cache", "$cache. Playlist, lagu disukai, dan pengaturan tidak ikut terhapus") {
@@ -184,6 +184,7 @@ fun TextPage(name: String, onBack: () -> Unit) = Column(Modifier.fillMaxSize().p
 private val Privacy = listOf(
     "Tidak ada data yang kami terima" to "Kmusic tidak punya server, akun, iklan, atau pelacak. Playlist, lagu disukai, riwayat, dan pengaturan hanya tersimpan di HP ini dan hilang saat aplikasi dihapus.",
     "Yang dikirim ke sumber musik" to "Saat kamu mencari atau memutar lagu, HP-mu menghubungi sumber itu langsung: Audius, Internet Archive, Wikimedia Commons, Openverse, Jamendo, atau YouTube. Mereka bisa melihat alamat IP dan kata yang kamu cari, sama seperti saat membuka situsnya. Sumber bisa dimatikan di Pengaturan.",
+    "YouTube" to "Fitur YouTube memakai YouTube API Services dan baru aktif setelah kamu menyetujuinya. Dengan memakainya kamu terikat Ketentuan Layanan YouTube, https://www.youtube.com/t/terms. Google memproses data sesuai Kebijakan Privasi Google, https://policies.google.com/privacy. Pemutar YouTube dapat menyimpan cookie dan menampilkan iklan. Kmusic tidak meminta akses ke akun Google-mu, dan hasil pencarian YouTube disimpan di HP paling lama tujuh hari.",
     "Foto dan file" to "Kmusic hanya membuka foto dan lagu yang kamu pilih lewat pemilih file Android. Foto di Studio diolah di HP ini dan tidak pernah diunggah.",
     "Izin" to "Internet untuk memutar musik, layanan media agar lagu tetap berjalan saat layar mati, dan izin tampil di atas aplikasi lain hanya jika kamu menyalakan Dynamic Island.",
     "Kunci API" to "Client ID Jamendo dan API key YouTube yang kamu isi hanya disimpan di HP ini dan hanya dikirim ke layanan itu sendiri.",

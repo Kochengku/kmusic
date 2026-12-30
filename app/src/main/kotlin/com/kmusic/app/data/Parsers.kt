@@ -153,20 +153,3 @@ fun jamendoTracks(json: JSONObject): List<Track> = json.optJSONArray("results").
         genre = it.optJSONObject("musicinfo")?.optJSONObject("tags")?.optJSONArray("genres")?.optString(0).orEmpty(),
     )
 }
-
-// YouTube
-
-private val youtubeId = Regex("""(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/))([A-Za-z0-9_-]{11})""")
-
-fun youtubeVideoId(text: String): String? = youtubeId.find(text)?.groupValues?.get(1)
-
-data class Video(val id: String, val title: String, val channel: String, val artwork: String)
-
-fun youtubeVideos(json: JSONObject): List<Video> = json.optJSONArray("items").objects().mapNotNull {
-    val id = it.optJSONObject("id")?.text("videoId").orEmpty().ifEmpty { return@mapNotNull null }
-    val s = it.optJSONObject("snippet") ?: return@mapNotNull null
-    Video(
-        id, s.text("title").replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\""),
-        s.text("channelTitle"), "https://i.ytimg.com/vi/$id/mqdefault.jpg",
-    )
-}

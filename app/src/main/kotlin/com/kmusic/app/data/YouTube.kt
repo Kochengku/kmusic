@@ -1,0 +1,105 @@
+package com.kmusic.app.data
+
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** A video or a public playlist. Not a [Track] on purpose: it only plays in YouTube's own player, never in our queue. */
+data class Video(
+    val id: String, val title: String, val channel: String, val artwork: String, val durationMs: Long = 0, val playlist: Boolean = false,
+)
+
+data class VideoPage(val videos: List<Video>, val next: String)
+
+sealed interface VideoAsk {
+    data class Search(val query: String, val playlists: Boolean = false) : VideoAsk
+    /** The music chart of one country. */
+    data class Trending(val region: String) : VideoAsk
+}
+
+class YouTubeError(message: String, val quota: Boolean = false) : IOException(message)
+
+/**
+ * YouTube Data API v3. A key gets 100 searches a day; every other call shares 10,000 units and costs one.
+ * So a search costs one search plus one unit (for the durations), and a chart costs a single unit.
+ */
+class YouTube(private val http: Http, private val key: suspend () -> String) {
+    private var spent: Pair<String, LocalDate>? = null
+
+    private suspend fun get(path: String): JSONObject {
+        val key = key().ifEmpty { throw YouTubeError("Isi API key YouTube di Pengaturan") }
+        // Quota returns at midnight Pacific time. Asking again before that is useless.
+        val today = LocalDate.now(ZoneId.of("America/Los_Angeles"))
+        val search = path.startsWith("search")
+        return try {
+            http.youtube("https://www.googleapis.com/youtube/v3/$path", key, cacheOnly = search && spent == key to today)
+        } catch (e: HttpError) {
+            throw youtubeError(e.code, e.body).also { if (it.quota && search) spent = key to today }
+        }
+    }
+
+    suspend fun load(ask: VideoAsk, page: String): VideoPage {
+        val token = if (page.isEmpty()) "" else "&pageToken=${enc(page)}"
+        return when (ask) {
+            is VideoAsk.Trending -> get("videos?part=snippet,contentDetails&chart=mostPopular&videoCategoryId=10&regionCode=${enc(ask.region)}&maxResults=25$token")
+                .let { VideoPage(youtubeVideos(it), it.optString("nextPageToken")) }
+            is VideoAsk.Search -> {
+                val q = "search?part=snippet&maxResults=25&q=${enc(ask.query)}$token"
+                if (ask.playlists) get("$q&type=playlist").let { VideoPage(youtubePlaylists(it), it.optString("nextPageToken")) }
+                else {
+                    val found = get("$q&type=video&videoCategoryId=10&videoEmbeddable=true")
+                    val ids = found.optJSONArray("items").objects().mapNotNull { it.optJSONObject("id")?.optString("videoId") }.filter { it.isNotEmpty() }
+                    // Durations are not part of a search answer. YouTube's own order is kept.
+                    val details = if (ids.isEmpty()) emptyMap()
+                    else youtubeVideos(get("videos?part=snippet,contentDetails&id=${ids.joinToString(",")}")).associateBy { it.id }
+                    VideoPage(ids.mapNotNull(details::get), found.optString("nextPageToken"))
+                }
+            }
+        }
+    }
+}
+
+private fun JSONObject.str(name: String) = if (isNull(name)) "" else optString(name)
+
+private fun unescape(s: String) = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+private fun JSONObject.thumbnail(): String =
+    optJSONObject("thumbnails")?.let { t -> listOf("medium", "high", "default").firstNotNullOfOrNull { t.optJSONObject(it)?.str("url") } }.orEmpty()
+
+/** Answers of videos.list. */
+fun youtubeVideos(json: JSONObject): List<Video> = json.optJSONArray("items").objects().mapNotNull {
+    val s = it.optJSONObject("snippet") ?: return@mapNotNull null
+    val length = it.optJSONObject("contentDetails")?.str("duration").orEmpty()
+    Video(it.str("id"), s.str("title"), s.str("channelTitle"), s.thumbnail(), runCatching { Duration.parse(length).toMillis() }.getOrDefault(0))
+}
+
+/** Answers of search.list with type=playlist. */
+fun youtubePlaylists(json: JSONObject): List<Video> = json.optJSONArray("items").objects().mapNotNull {
+    val id = it.optJSONObject("id")?.str("playlistId").orEmpty().ifEmpty { return@mapNotNull null }
+    val s = it.optJSONObject("snippet") ?: return@mapNotNull null
+    Video(id, unescape(s.str("title")), unescape(s.str("channelTitle")), s.thumbnail(), playlist = true)
+}
+
+fun youtubeError(code: Int, body: String): YouTubeError {
+    val error = try { JSONObject(body).optJSONObject("error") } catch (_: JSONException) { null }
+    val reasons = error?.optJSONArray("errors").objects().map { it.str("reason") } + error?.optJSONArray("details").objects().map { it.str("reason") }
+    fun any(vararg names: String) = names.any { it in reasons }
+    return when {
+        any("quotaExceeded", "dailyLimitExceeded", "RATE_LIMIT_EXCEEDED", "rateLimitExceeded") || code == 429 ->
+            YouTubeError("Jatah pencarian YouTube hari ini habis. Kembali tersedia sekitar pukul 15.00 WIB", quota = true)
+        any("API_KEY_INVALID", "keyInvalid") -> YouTubeError("API key YouTube tidak valid. Periksa di Pengaturan")
+        any("accessNotConfigured", "SERVICE_DISABLED") -> YouTubeError("YouTube Data API v3 belum diaktifkan untuk API key ini")
+        code == 403 -> YouTubeError("API key ini tidak diizinkan memakai YouTube Data API")
+        else -> YouTubeError("YouTube sedang bermasalah (kode $code)")
+    }
+}
+
+private val videoLink = Regex("""(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/))([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])""")
+private val playlistLink = Regex("""youtube\.com/playlist\?(?:.*&)?list=([A-Za-z0-9_-]{12,64})""")
+
+fun youtubeLink(text: String): Video? =
+    videoLink.find(text)?.let { Video(it.groupValues[1], "Video dari tautan", "", "") }
+        ?: playlistLink.find(text)?.let { Video(it.groupValues[1], "Playlist dari tautan", "", "", playlist = true) }
