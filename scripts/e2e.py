@@ -214,7 +214,9 @@ def test(fn):
             traceback.print_exc()
         shot("FAIL_" + fn.__name__)
         with open(f"{OUT}/FAIL_{fn.__name__}.log", "w") as f:
-            f.write(adb("logcat", "-d", "-t", "1500"))
+            log = adb("logcat", "-d", timeout=120).splitlines()
+            ours = [l for l in log if re.search(r" (Kmusic|chromium|AndroidRuntime|cr_\w+) *:|ANR in", l)]
+            f.write("\n".join(ours[-300:] + ["=" * 40] + log[-1500:]))
         if find("isn't responding", exact=False):
             adb("root")
             time.sleep(2)
@@ -222,7 +224,6 @@ def test(fn):
             adb("pull", "/data/anr", f"{OUT}/anr_{fn.__name__}")
         # The next test starts from the app's own first page, whatever this one left behind.
         sh(f"am force-stop com.google.android.documentsui; am force-stop com.android.documentsui; am force-stop {PKG}")
-        sh("input keyevent KEYCODE_HOME")
         start()
     results.append(dict(test=fn.__name__, ok=ok, note=str(note)[:900], seconds=round(time.time() - begin)))
     print(("PASS " if ok else "FAIL ") + fn.__name__, note, flush=True)
@@ -446,9 +447,9 @@ def chip(label):
                 sh(f"input tap {(n[2][0] + n[2][2]) // 2} {(n[2][1] + n[2][3]) // 2}")
                 time.sleep(1.5)
                 return
-            y = wait("Semua" if direction < 0 else "Cari", 5)[2]
             row = next((m for m in nodes() if m[0] in ("Audius", "Internet Archive", "Wikimedia Commons", "Openverse", "Jamendo", "YouTube")), None)
-            y = (row[2][1] + row[2][3]) // 2 if row else y[3] + 300
+            assert row, "the filters are not on screen"
+            y = (row[2][1] + row[2][3]) // 2
             a, b = (0.8, 0.3) if direction > 0 else (0.3, 0.8)
             sh(f"input swipe {int(w * a)} {y} {int(w * b)} {y} 300")
             time.sleep(1)
@@ -534,6 +535,15 @@ def jamendo_bad_key_is_explained():
     return find("Jamendo: ", exact=False)[0]
 
 
+def area_shades():
+    """Different brightness levels in the player's place; an empty player has one."""
+    raw = adb("exec-out", "screencap", binary=True)
+    w, h = int.from_bytes(raw[0:4], "little"), int.from_bytes(raw[4:8], "little")
+    head = len(raw) - w * h * 4
+    top = find("Kembali")[2][3] + 20
+    return len({raw[head + (y * w + x) * 4 + 1] for y in range(top, top + w * 9 // 16 - 40, 6) for x in range(20, w - 20, 6)})
+
+
 def youtube_asks_first():
     fresh()
     scroll_to("Musik di YouTube"); tap("Musik di YouTube")
@@ -603,12 +613,15 @@ def youtube_foreground_only():
     time.sleep(10)
     shot("youtube_playing")
     started = audible()
+    shades = area_shades()
+    says = [t or d for t, d, b, *_ in nodes() if (t or d) and 150 < b[1] < box[1] and b[3] - b[1] < 700 and t != "YouTube"][:8]
+    assert shades > 8, f"the player area is blank ({shades} shades)"
     sh("input keyevent KEYCODE_HOME")
     time.sleep(4)
     assert not audible(), "the video kept playing in the background"
     start()
     tap("Kembali")
-    return "video sound started, stopped on leaving" if started else "player loaded; no sound started in the emulator; silent on leaving"
+    return ("video sound started, stopped on leaving" if started else "player visible, no sound started; silent on leaving") + f"; on screen: {says}"
 
 
 def slow_network():
@@ -616,7 +629,7 @@ def slow_network():
     adb("emu", "network", "delay", "edge")
     try:
         search("ambient")
-        wait("Pilihan untuk", 60, exact=False)
+        first_song(70)
         return "results arrive at EDGE speed"
     finally:
         adb("emu", "network", "speed", "full")
@@ -965,6 +978,7 @@ GROUPS = {
 }
 
 adb("wait-for-device")
+adb("logcat", "-G", "16M")
 sh("settings put global window_animation_scale 1; settings put system screen_off_timeout 600000; svc power stayon true")
 sh("cmd uimode night yes")
 for t in GROUPS[GROUP]:

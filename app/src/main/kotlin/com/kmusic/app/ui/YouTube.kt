@@ -281,6 +281,8 @@ private fun Player(id: String, playlist: Boolean, modifier: Modifier, onBack: ()
     var full by remember { mutableStateOf<Pair<View, WebChromeClient.CustomViewCallback>?>(null) }
     val web = remember {
         WebView(context).apply {
+            // Without a fixed size WebView tells the page that its height is 0, and the player stays invisible.
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false // the tap on the video in our list was the gesture
@@ -316,7 +318,7 @@ private fun Player(id: String, playlist: Boolean, modifier: Modifier, onBack: ()
             loadDataWithBaseURL("https://${context.packageName}", page(id, playlist), "text/html", "utf-8", null)
         }
     }
-    fun stop() = web.evaluateJavascript("stop()", null)
+    fun stop() = web.evaluateJavascript("if(window.y&&y.pauseVideo)y.pauseVideo()", null)
     BackHandler(full != null) { full?.second?.onCustomViewHidden() }
     LaunchedEffect(Unit) { link.pause() }
     // Our own music and a video never sound together.
@@ -335,6 +337,5 @@ private fun page(id: String, playlist: Boolean) = """
 <style>html,body,#p{margin:0;width:100%;height:100%;background:#000}</style><div id="p"></div>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>var y;function onYouTubeIframeAPIReady(){y=new YT.Player('p',{${if (playlist) "" else "videoId:'$id',"}
-playerVars:{playsinline:1,autoplay:1${if (playlist) ",listType:'playlist',list:'$id'" else ""}}})}
-function stop(){if(y&&y.pauseVideo)y.pauseVideo()}</script>
+playerVars:{playsinline:1,autoplay:1${if (playlist) ",listType:'playlist',list:'$id'" else ""}}})}</script>
 """.trimIndent()
