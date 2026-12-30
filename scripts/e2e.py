@@ -306,7 +306,7 @@ def screen_off():
     locked = re.search(r"(mShowingLockscreen|isStatusBarKeyguard|mKeyguardShowing|showing)=true", sh("dumpsys window policy; dumpsys window"))
     shot("lock_screen")
     assert locked, "the lock screen never appeared"
-    press_pause(0.371)
+    press_pause((0.857, 0.371) if SDK > 26 else (0.62, 0.388))
     media("play")
     state_is(3)
     sh("wm dismiss-keyguard")
@@ -314,12 +314,12 @@ def screen_off():
     return "still playing after 15 s with the screen off; the pause button on the lock screen works"
 
 
-def press_pause(panel_y):
-    """Presses the pause button of the system's music panel. Android 15 does not let uiautomator read that
-    panel, so there the button is pressed where a pixel_4 screen draws it. Only a real pause passes."""
+def press_pause(spot):
+    """Presses the pause button of the system's music panel. uiautomator often cannot read that moving panel;
+    the button is then pressed where a pixel_4 screen draws it. Only a real pause passes."""
     w, h = size()
     button = pause_button()
-    x, y = ((button[2][0] + button[2][2]) // 2, (button[2][1] + button[2][3]) // 2) if button else (int(w * 0.857), int(h * panel_y))
+    x, y = ((button[2][0] + button[2][2]) // 2, (button[2][1] + button[2][3]) // 2) if button else (int(w * spot[0]), int(h * spot[1]))
     sh(f"input tap {x} {y}")
     state_is(2)
 
@@ -340,7 +340,7 @@ def notification_controls():
         time.sleep(2)
         button = pause_button()
     shot("notification")
-    press_pause(0.839)
+    press_pause((0.857, 0.839) if SDK > 26 else (0.207, 0.268))
     sh("cmd statusbar collapse")
     first = session()[2]
     media("play")
