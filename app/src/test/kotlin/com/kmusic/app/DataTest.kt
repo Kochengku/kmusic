@@ -63,7 +63,7 @@ class DataTest {
 
     @Test fun mergeTakesTurnsAndDropsRepeats() {
         val a = listOf(track("a1", "Satu", "X"), track("a2", "Dua", "X"))
-        val b = listOf(track("b1", "satu (Live)", "x"), track("b2", "Tiga", "Y"))
+        val b = listOf(track("b1", "SATU!", "x"), track("b2", "Satu (Remix)", "X"))
         assertEquals(listOf("a1", "a2", "b2"), mergeResults(listOf(a, b)).map { it.key })
     }
 

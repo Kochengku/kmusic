@@ -450,10 +450,20 @@ def archive_album():
     wait("Putar semua", 30)
     time.sleep(3)
     shot("album")
+    count = int(re.match(r"(\d+) lagu", find(" lagu · ", exact=False)[0]).group(1))
     tap("Putar semua")
     wait_playing()
+    first = session()[2]
+    tap("Acak")
+    time.sleep(3)
+    heard = {session()[2]}
+    for _ in range(min(count, 12) - 1):
+        sh("cmd media_session dispatch next")
+        time.sleep(2)
+        heard.add(session()[2])
+    assert len(heard) == min(count, 12), f"shuffle reached {len(heard)} of {count} songs"
     tap("Kembali")
-    return session()[2][:70]
+    return f"{first[:60]}; shuffle reached {len(heard)} of {count} songs without a repeat"
 
 
 def jamendo_bad_key_is_explained():

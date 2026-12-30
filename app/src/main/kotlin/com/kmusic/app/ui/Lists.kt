@@ -135,7 +135,7 @@ fun LibraryScreen() {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) app.scope.launch {
             val n = app.library.importFiles(uris)
-            app.messages.emit(if (n == uris.size) "$n lagu ditambahkan" else "$n dari ${uris.size} file bisa dibaca")
+            app.messages.emit(if (n == uris.size) "$n lagu ditambahkan" else "$n dari ${uris.size} file ditambahkan. Sisanya tidak terbaca atau melewati batas Android")
         }
     }
 

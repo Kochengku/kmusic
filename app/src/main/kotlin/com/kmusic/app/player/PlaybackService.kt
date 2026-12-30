@@ -1,8 +1,11 @@
 package com.kmusic.app.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.PowerManager
 import android.util.AtomicFile
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -17,7 +20,9 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaButtonReceiver
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
@@ -25,6 +30,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.kmusic.app.MainActivity
 import com.kmusic.app.R
 import com.kmusic.app.app
+import com.kmusic.app.data.Prefs
 import com.kmusic.app.data.Track
 import com.kmusic.app.data.USER_AGENT
 import com.kmusic.app.data.attempt
@@ -36,11 +42,23 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+
+private fun queueFile(context: Context) = File(context.filesDir, "queue.json")
+
+/** A headset button may only wake the service when there is a queue to play; an idle foreground start is a crash. */
+@OptIn(UnstableApi::class)
+class HeadsetReceiver : MediaButtonReceiver() {
+    override fun shouldStartForegroundService(context: Context, intent: Intent) = queueFile(context).exists()
+}
 
 /** Owns the player. Keeps running with the screen off and shows the system media controls. */
 @OptIn(UnstableApi::class)
@@ -50,16 +68,19 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
     private lateinit var island: Island
-    private val file by lazy { AtomicFile(File(filesDir, "queue.json")) }
+    private val file by lazy { AtomicFile(queueFile(this)) }
     private var failures = 0
     private var recovery: Job? = null
     private var history: Job? = null
     private var recorded: MediaItem? = null
 
-    private val high get() = app.prefs.value?.streamHigh ?: true
+    private lateinit var startPrefs: Prefs
+    private val high get() = (app.prefs.value ?: startPrefs).streamHigh
 
     override fun onCreate() {
         super.onCreate()
+        // A headset button can start us before the settings are read, and data saving must hold from the first song.
+        startPrefs = runBlocking { app.settings.flow.first() }
         val web = CacheDataSource.Factory()
             .setCache(app.audioCache)
             .setUpstreamDataSourceFactory(
@@ -82,6 +103,7 @@ class PlaybackService : MediaSessionService() {
             .build()
         readSaved()?.let { saved ->
             player.setMediaItems(saved.mediaItems, saved.startIndex, saved.startPositionMs)
+            if (player.shuffleModeEnabled) shuffleFromCurrent()
         }
         player.addListener(listener)
 
@@ -162,23 +184,40 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            if (shuffleModeEnabled) shuffleFromCurrent()
+        }
+
         override fun onPlayerError(error: PlaybackException) {
-            val index = player.currentMediaItemIndex
             val track = player.currentMediaItem?.trackOrNull() ?: return
-            if (getSystemService(ConnectivityManager::class.java).activeNetwork == null && track.streamUrl.startsWith("https")) {
+            if (!online() && track.streamUrl.startsWith("https")) {
                 app.messages.tryEmit("Koneksi terputus. Tekan putar untuk mencoba lagi")
                 return
             }
             recovery?.cancel()
-            recovery = scope.launch { recover(track, index) }
+            recovery = scope.launch { recover(track) }
         }
     }
 
     /** A dead stream is replaced by the same song from another source; if there is none, the next song plays. */
-    private suspend fun recover(track: Track, index: Int) {
+    private suspend fun recover(track: Track) {
         failures++
+        // The player lets go of its own wake lock on an error; keep the phone awake for the search.
+        val awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kmusic:fallback")
+        awake.acquire(15_000)
+        try {
+            replaceOrSkip(track)
+        } finally {
+            if (awake.isHeld) awake.release()
+        }
+    }
+
+    private suspend fun replaceOrSkip(track: Track) {
         val other = if (failures <= 3) attempt { app.library.findAlternative(track) }.getOrNull() else null
         val item = other?.let { runCatching { it.toMediaItem(high) }.getOrNull() }
+        // The queue may have been changed during the search.
+        val index = player.currentMediaItemIndex
+        if (player.currentMediaItem?.mediaId != track.key) return
         when {
             item != null -> {
                 app.messages.tryEmit("${track.source.label} bermasalah, diputar dari ${other.source.label}")
@@ -198,6 +237,17 @@ class PlaybackService : MediaSessionService() {
         player.play()
     }
 
+    private fun online(): Boolean = getSystemService(ConnectivityManager::class.java)
+        .run { getNetworkCapabilities(activeNetwork) }?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+
+    /** Puts the current song at the head of the shuffled order; otherwise those shuffled before it would never play. */
+    private fun shuffleFromCurrent() {
+        if (player.mediaItemCount < 2) return
+        val now = player.currentMediaItemIndex
+        val order = intArrayOf(now) + (0 until player.mediaItemCount).filter { it != now }.shuffled()
+        player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, System.nanoTime()))
+    }
+
     private fun save() {
         val tracks = (0 until player.mediaItemCount).mapNotNull {
             player.getMediaItemAt(it).mediaMetadata.extras?.getString("track")
@@ -205,11 +255,13 @@ class PlaybackService : MediaSessionService() {
         val json = JSONObject().put("index", player.currentMediaItemIndex).put("position", player.currentPosition)
             .put("shuffle", player.shuffleModeEnabled).put("repeat", player.repeatMode).put("tracks", JSONArray(tracks))
         app.scope.launch(writer) {
-            val out = file.startWrite()
+            if (tracks.isEmpty()) return@launch file.delete()
+            var out: FileOutputStream? = null
             try {
+                out = file.startWrite()
                 out.write(json.toString().toByteArray())
                 file.finishWrite(out)
-            } catch (_: java.io.IOException) {
+            } catch (_: IOException) {
                 file.failWrite(out)
             }
         }

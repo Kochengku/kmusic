@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.Settings.Global
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -55,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -187,6 +189,19 @@ class StudioVm(private val app: App) : ViewModel() {
     }
 
     fun cancel() { export?.cancel() }
+
+    /** Android 8 and 9: the place is chosen first, so leaving the screen or a restart cannot lose a finished file. */
+    fun saveTo(uri: Uri, format: Format) {
+        if (state.value.photo == null || state.value.exporting != null) {
+            runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
+            app.messages.tryEmit("Belum tersimpan. Pilih fotonya lagi lalu ulangi")
+            return
+        }
+        export(format) { file ->
+            withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } } }
+            app.messages.emit("Tersimpan")
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -325,16 +340,10 @@ private fun Preview(renderer: StudioRenderer, spec: StudioSpec, moving: Boolean,
 private fun ExportSection(state: StudioState, vm: StudioVm) {
     val context = LocalContext.current
     val app = context.app
-    var format by remember { mutableStateOf(Format.PNG) }
-    var waiting by remember { mutableStateOf<File?>(null) }
+    var format by rememberSaveable { mutableStateOf(Format.PNG) }
     // Android 8 and 9 have no permission-free gallery; there the user picks the place.
     val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val file = waiting
-        waiting = null
-        if (uri != null && file != null) app.scope.launch {
-            val saved = attempt { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } } } }
-            app.messages.emit(if (saved.isSuccess) "Tersimpan" else "Gagal menyimpan")
-        }
+        if (uri != null) vm.saveTo(uri, format)
     }
     SectionTitle("Simpan", if (format == Format.MP4) "Video 8 detik tanpa suara. Tambahkan lagunya di Instagram atau WhatsApp" else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}")
     Chips(Format.entries, format, { it.label }) { format = it }
@@ -344,15 +353,14 @@ private fun ExportSection(state: StudioState, vm: StudioVm) {
         TextButton(vm::cancel) { Text("Batal") }
     } else Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button({
-            vm.export(format) { file ->
-                if (Build.VERSION.SDK_INT >= 29) {
-                    saveToGallery(context, file, format)
-                    app.messages.emit("Tersimpan di galeri, folder Kmusic")
-                } else { waiting = file; place.launch(file.name) }
-            }
+            if (Build.VERSION.SDK_INT >= 29) vm.export(format) { file ->
+                saveToGallery(app, file, format)
+                app.messages.emit("Tersimpan di galeri, folder Kmusic")
+            } else place.launch("Kmusic.${format.ext}")
         }) { Text("Simpan ke galeri") }
         OutlinedButton({
             vm.export(format) { file ->
+                if (!app.visible.value) return@export app.messages.emit("File siap. Tekan Bagikan sekali lagi")
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
                 val send = Intent(Intent.ACTION_SEND).setType(format.mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 send.clipData = android.content.ClipData.newRawUri(null, uri)

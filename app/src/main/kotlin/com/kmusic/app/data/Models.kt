@@ -73,9 +73,9 @@ data class Found(
 fun isPlayableUrl(url: String): Boolean =
     url.startsWith("content://") || (url.startsWith("https://") && url.length > 12 && ' ' !in url)
 
-private val noise = Regex("""\(.*?\)|\[.*?]|[^\p{L}\p{N}]+""")
+private val noise = Regex("""[^\p{L}\p{N}]+""")
 
-/** Same song on two sources gives the same text, so it can be merged or used as a fallback. */
+/** Same song on two sources gives the same text. "(Remix)" and "(Live)" count: those are other recordings. */
 fun Track.matchKey(): String =
     listOf(title, artist).joinToString("|") { it.lowercase().replace(noise, " ").trim() }
 

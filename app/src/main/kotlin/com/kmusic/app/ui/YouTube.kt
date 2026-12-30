@@ -2,6 +2,7 @@ package com.kmusic.app.ui
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -46,6 +47,12 @@ fun YouTubeScreen(id: String, onBack: () -> Unit) {
             setBackgroundColor(android.graphics.Color.BLACK)
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
+                // Without this, Android closes all of Kmusic, music included, when it reclaims the web page's memory.
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    onBack()
+                    return true
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (!request.isForMainFrame) return false
                     // Links out of the player open in the browser or the YouTube app.

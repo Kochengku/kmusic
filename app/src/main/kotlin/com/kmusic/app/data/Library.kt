@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -66,7 +67,9 @@ class Library(private val context: Context, val http: Http, val dao: MusicDao, p
 
     /** Files come from the system picker, so no storage permission is needed. Returns how many were read. */
     suspend fun importFiles(uris: List<Uri>): Int = withContext(Dispatchers.IO) {
-        val tracks = uris.mapNotNull { uri ->
+        // Android remembers a limited number of picked files and silently forgets the oldest beyond it.
+        val room = (if (Build.VERSION.SDK_INT >= 30) 500 else 120) - context.contentResolver.persistedUriPermissions.size
+        val tracks = uris.take(room.coerceAtLeast(0)).mapNotNull { uri ->
             runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)

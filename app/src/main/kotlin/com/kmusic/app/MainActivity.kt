@@ -296,7 +296,7 @@ private fun TrackMenu(track: Track, liked: Boolean, onClose: () -> Unit, onPlayl
                     Text("${track.artist} · ${track.license}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Choice(R.drawable.ic_playlist_play, "Putar berikutnya") { actions.link.playNext(track); app.messages.tryEmit("Diputar setelah lagu ini") }
+            Choice(R.drawable.ic_playlist_play, "Putar berikutnya") { actions.link.playNext(track); app.messages.tryEmit(if (actions.link.state.value.shuffle) "Masuk ke antrean acak" else "Diputar setelah lagu ini") }
             Choice(R.drawable.ic_queue_music, "Tambah ke antrean") { actions.link.enqueue(track); app.messages.tryEmit("Masuk ke antrean") }
             Choice(if (liked) R.drawable.ic_favorite_fill else R.drawable.ic_favorite, if (liked) "Batal suka" else "Suka") { app.scope.launch { app.library.toggleLike(track, liked) } }
             Choice(R.drawable.ic_playlist_add, "Tambah ke playlist") { onPlaylist(track) }

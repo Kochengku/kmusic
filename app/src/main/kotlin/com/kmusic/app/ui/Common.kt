@@ -71,6 +71,7 @@ import coil3.compose.AsyncImage
 import com.kmusic.app.R
 import com.kmusic.app.data.Album
 import com.kmusic.app.data.Artist
+import com.kmusic.app.data.Source
 import com.kmusic.app.data.Track
 import com.kmusic.app.data.formatDuration
 import com.kmusic.app.player.PlayerLink
@@ -183,7 +184,8 @@ fun TrackRow(
     val current = LocalPlayingKey.current == track.key
     Row(
         modifier.fillMaxWidth()
-            .combinedClickable(onClickLabel = "Putar", onLongClickLabel = "Pilihan lagu", onLongClick = { actions.menu(track) }, onClick = onClick)
+            .combinedClickable(onClickLabel = "Putar", onLongClickLabel = "Pilihan lagu", // Videos only play in the YouTube screen, so they get no player menu.
+                onLongClick = if (track.source == Source.YOUTUBE) null else ({ actions.menu(track) }), onClick = onClick)
             .heightIn(min = 64.dp).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -8,6 +8,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.kmusic.app.data.Track
+import com.kmusic.app.data.isPlayableUrl
 import kotlin.random.Random
 
 /** The screens' connection to [PlaybackService]. Open only while the app is on display. */
@@ -39,9 +40,12 @@ class PlayerLink(private val context: Context) {
 
     private inline fun use(block: MediaController.() -> Unit) { controller?.block() }
 
+    /** Starts a list in its own order; songs without a playable address are left out. */
     fun play(tracks: List<Track>, index: Int = 0) = use {
-        if (tracks.isEmpty()) return
-        setMediaItems(tracks.map { it.toMediaItem() }, index, 0)
+        val good = tracks.filter { isPlayableUrl(it.streamUrl) }
+        if (good.isEmpty()) return
+        shuffleModeEnabled = false
+        setMediaItems(good.map { it.toMediaItem() }, good.indexOf(tracks.getOrNull(index)).coerceAtLeast(0), 0)
         prepare()
         play()
     }
@@ -56,6 +60,7 @@ class PlayerLink(private val context: Context) {
     fun enqueue(track: Track) = insert(track, next = false)
 
     private fun insert(track: Track, next: Boolean) = use {
+        if (!isPlayableUrl(track.streamUrl)) return
         if (mediaItemCount == 0) return play(listOf(track))
         addMediaItem(if (next) currentMediaItemIndex + 1 else mediaItemCount, track.toMediaItem())
     }
