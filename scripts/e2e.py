@@ -170,7 +170,8 @@ def fresh():
 
 def crashes():
     log = adb("logcat", "-d", "-b", "crash")
-    return [l for l in log.splitlines() if PKG in l]
+    frozen = [l for l in adb("logcat", "-d", "-b", "events").splitlines() if "am_anr" in l]
+    return [l for l in log.splitlines() + frozen if PKG in l]
 
 
 def first_song(seconds=40):
@@ -212,7 +213,7 @@ def search(query):
 
 def test(fn):
     begin = time.time()
-    adb("logcat", "-b", "crash", "-c")
+    adb("logcat", "-b", "crash", "-b", "events", "-c")
     try:
         note = fn() or ""
         assert not crashes(), "crash: " + " | ".join(crashes()[:4])
@@ -1028,6 +1029,8 @@ GROUPS = {
 adb("wait-for-device")
 adb("logcat", "-G", "16M")
 sh("settings put global window_animation_scale 1; settings put system screen_off_timeout 600000; svc power stayon true")
+# The emulator's own launcher sometimes freezes, and its dialog swallows taps. A freeze of Kmusic is read from the event log.
+sh("settings put global hide_error_dialogs 1")
 sh("cmd uimode night yes")
 for t in GROUPS[GROUP]:
     test(t)
