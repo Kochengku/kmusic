@@ -16,8 +16,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -53,6 +56,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InterruptedIOException
 
 private fun queueFile(context: Context) = File(context.filesDir, "queue.json")
 
@@ -75,6 +79,7 @@ class PlaybackService : MediaSessionService() {
     private var recovery: Job? = null
     private var history: Job? = null
     private var recorded: MediaItem? = null
+    private var reloaded: MediaItem? = null
 
     private lateinit var startPrefs: Prefs
     private val high get() = (app.prefs.value ?: startPrefs).streamHigh
@@ -86,7 +91,8 @@ class PlaybackService : MediaSessionService() {
         val web = CacheDataSource.Factory()
             .setCache(app.audioCache)
             .setUpstreamDataSourceFactory(
-                DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setConnectTimeoutMs(12_000).setReadTimeoutMs(15_000),
+                DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setConnectTimeoutMs(12_000).setReadTimeoutMs(15_000)
+                    .let { http -> DataSource.Factory { PatientHttp(http.createDataSource()) } },
             )
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         player = ExoPlayer.Builder(this)
@@ -174,9 +180,15 @@ class PlaybackService : MediaSessionService() {
             if (!isPlaying) return
             failures = 0
             history = scope.launch {
+                var rendered = player.renderedAudio()
                 delay(5_000) // skipped songs do not belong in the history
                 while (true) {
                     val item = player.currentMediaItem
+                    if (player.renderedAudio() == rendered) {
+                        playsSilently()
+                        return@launch
+                    }
+                    rendered = player.renderedAudio()
                     if (item != null && item != recorded) {
                         recorded = item
                         item.trackOrNull()?.let { app.library.dao.recordPlay(it, System.currentTimeMillis()) }
@@ -188,6 +200,26 @@ class PlaybackService : MediaSessionService() {
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             if (shuffleModeEnabled) shuffleFromCurrent()
+        }
+
+        private fun ExoPlayer.renderedAudio() = audioDecoderCounters?.apply { ensureUpdated() }?.renderedOutputBufferCount ?: 0
+
+        /**
+         * When the network fails while Media3 1.11 jumps through a file, it can take the song for fully loaded
+         * and let the clock run without sound. Load it once more, then treat it as broken.
+         */
+        private fun playsSilently() {
+            val item = player.currentMediaItem ?: return
+            Log.w("Kmusic", "no sound at ${player.currentPosition} ms, reloaded before: ${item == reloaded}")
+            if (item == reloaded) {
+                item.trackOrNull()?.let { track -> recovery = scope.launch { recover(track) } }
+                return
+            }
+            reloaded = item
+            val from = if (player.currentPosition < 10_000) 0 else player.currentPosition
+            player.stop()
+            player.seekTo(from)
+            player.prepare()
         }
 
         /** Without a usable audio track the player would run on in silence and report no error. */
@@ -288,4 +320,27 @@ class PlaybackService : MediaSessionService() {
         player.repeatMode = json.optInt("repeat")
         MediaSession.MediaItemsWithStartPosition(items, json.getInt("index").coerceIn(items.indices), json.getLong("position"))
     }.getOrNull()
+}
+
+/** Waits as long as a server asks for (429 or 503) and repeats the same request, at most three times. */
+@OptIn(UnstableApi::class)
+private class PatientHttp(private val http: HttpDataSource) : HttpDataSource by http {
+    override fun open(dataSpec: DataSpec): Long {
+        repeat(3) {
+            try {
+                return http.open(dataSpec)
+            } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                if (e.responseCode != 429 && e.responseCode != 503) throw e
+                val asked = e.headerFields.entries.firstOrNull { (name, _) -> name.equals("Retry-After", ignoreCase = true) }
+                val seconds = asked?.value?.firstOrNull()?.toLongOrNull()?.coerceIn(1, 5) ?: 2
+                Log.w("Kmusic", "${dataSpec.uri.host} asks to wait $seconds s (${e.responseCode})")
+                try {
+                    Thread.sleep(seconds * 1000)
+                } catch (_: InterruptedException) {
+                    throw InterruptedIOException()
+                }
+            }
+        }
+        return http.open(dataSpec)
+    }
 }
