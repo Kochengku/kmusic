@@ -13,6 +13,8 @@ Rilis pertama Kmusic, pemutar musik gratis tanpa akun, iklan, atau pelacak. Berj
 
 - Mencari di YouTube memerlukan API key gratis milikmu, dan mencari di Jamendo memerlukan Client ID gratis. Caranya ada di README. Menempel tautan YouTube tidak memerlukan kunci.
 - Video YouTube berhenti saat kamu keluar dari Kmusic. Itu aturan YouTube.
+- Pencarian, playlist, dan Trending YouTube belum diuji dengan API key sungguhan, dan pemutaran videonya belum diuji di HP. Yang sudah diuji: pemutar resminya tampil, video tidak berjalan di latar belakang, dan kunci yang salah dijelaskan.
+- Wikimedia Commons kadang membatasi permintaan. Kmusic memberi tahu saat itu terjadi, dan sumber lain tetap jalan.
 - Video dari Studio tidak bersuara.
 
 **Memasang**
