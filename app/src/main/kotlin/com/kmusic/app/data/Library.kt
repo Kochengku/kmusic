@@ -118,7 +118,7 @@ inline fun <T> attempt(block: () -> T): Result<T> = try {
 }
 
 fun Throwable.userMessage(): String = when (this) {
-    is HttpError -> "Sumber sedang bermasalah (kode $code)"
+    is HttpError -> if (code == 403 || code == 429) "Sumber sedang membatasi permintaan. Coba lagi nanti" else "Sumber sedang bermasalah (kode $code)"
     is java.net.UnknownHostException, is java.net.ConnectException -> "Tidak ada koneksi internet"
     is java.io.InterruptedIOException -> "Koneksi terlalu lambat"
     else -> message ?: "Gagal memuat"

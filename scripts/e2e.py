@@ -232,7 +232,7 @@ def test(fn):
             adb("wait-for-device")
             adb("pull", "/data/anr", f"{OUT}/anr_{fn.__name__}")
         # The next test starts from the app's own first page, whatever this one left behind.
-        sh(f"am force-stop com.google.android.documentsui; am force-stop com.android.documentsui; am force-stop {PKG}")
+        sh(f"wm dismiss-keyguard; cmd statusbar collapse; am force-stop com.google.android.documentsui; am force-stop com.android.documentsui; am force-stop {PKG}")
         start()
     results.append(dict(test=fn.__name__, ok=ok, note=str(note)[:900], seconds=round(time.time() - begin)))
     print(("PASS " if ok else "FAIL ") + fn.__name__, note, flush=True)
@@ -304,14 +304,23 @@ def screen_off():
     time.sleep(3)
     locked = re.search(r"(mShowingLockscreen|isStatusBarKeyguard|mKeyguardShowing|showing)=true", sh("dumpsys window policy; dumpsys window"))
     shot("lock_screen")
-    button = pause_button()
-    # Android's own report, for versions whose moving panel cannot be read.
-    panel = re.search(r"visible: *true", sh("dumpsys activity service com.android.systemui/.SystemUIService KeyguardMediaController"))
+    assert locked, "the lock screen never appeared"
+    press_pause(0.371)
+    media("play")
+    state_is(3)
     sh("wm dismiss-keyguard")
     time.sleep(2)
-    assert locked, "the lock screen never appeared"
-    assert button or panel, "no music controls on the lock screen"
-    return "still playing after 15 s with the screen off; controls on the lock screen"
+    return "still playing after 15 s with the screen off; the pause button on the lock screen works"
+
+
+def press_pause(panel_y):
+    """Presses the pause button of the system's music panel. Android 15 does not let uiautomator read that
+    panel, so there the button is pressed where a pixel_4 screen draws it. Only a real pause passes."""
+    w, h = size()
+    button = pause_button()
+    x, y = ((button[2][0] + button[2][2]) // 2, (button[2][1] + button[2][3]) // 2) if button else (int(w * 0.857), int(h * panel_y))
+    sh(f"input tap {x} {y}")
+    state_is(2)
 
 
 def notification_controls():
@@ -330,14 +339,7 @@ def notification_controls():
         time.sleep(2)
         button = pause_button()
     shot("notification")
-    if button:
-        b = button[2]
-        sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
-        how = "button in the shade"
-    else:
-        media("pause")
-        how = "media key; the shade could not be read, see its picture"
-    state_is(2)
+    press_pause(0.839)
     sh("cmd statusbar collapse")
     first = session()[2]
     media("play")
@@ -348,7 +350,7 @@ def notification_controls():
     assert second != first, "next did not change the song"
     media("previous")
     time.sleep(3)
-    return f"pause by {how}; next: {second[:60]}"
+    return f"the pause button in the shade works; next: {second[:60]}"
 
 
 def audio_focus():
@@ -483,6 +485,11 @@ def stream(source, query):
     def run():
         search(query)
         chip(source)
+        time.sleep(8)
+        if find("membatasi permintaan", exact=False) and not find("Pilihan untuk", exact=False):
+            shot("limited_" + source.split()[0].lower())
+            chip("Semua")
+            return SKIP + f"{source} refuses the shared address of this test machine; the app says so"
         row = first_song()
         shot("search_" + source.split()[0].lower())
         old = session()[2]
