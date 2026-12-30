@@ -1,0 +1,227 @@
+package com.kmusic.app.player
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.util.AtomicFile
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.kmusic.app.MainActivity
+import com.kmusic.app.R
+import com.kmusic.app.app
+import com.kmusic.app.data.Track
+import com.kmusic.app.data.USER_AGENT
+import com.kmusic.app.data.attempt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** Owns the player. Keeps running with the screen off and shows the system media controls. */
+@OptIn(UnstableApi::class)
+class PlaybackService : MediaSessionService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val writer = Dispatchers.IO.limitedParallelism(1)
+    private lateinit var player: ExoPlayer
+    private lateinit var session: MediaSession
+    private lateinit var island: Island
+    private val file by lazy { AtomicFile(File(filesDir, "queue.json")) }
+    private var failures = 0
+    private var recovery: Job? = null
+    private var history: Job? = null
+    private var recorded: MediaItem? = null
+
+    private val high get() = app.prefs.value?.streamHigh ?: true
+
+    override fun onCreate() {
+        super.onCreate()
+        val web = CacheDataSource.Factory()
+            .setCache(app.audioCache)
+            .setUpstreamDataSourceFactory(
+                DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setConnectTimeoutMs(12_000).setReadTimeoutMs(15_000),
+            )
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        player = ExoPlayer.Builder(this)
+            // Local files go straight to the disk; only web audio passes through the cache.
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, web)))
+            .setLoadControl(
+                DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 60_000, 1_500, 3_000)
+                    .setTargetBufferBytes(4 * 1024 * 1024).build(),
+            )
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        readSaved()?.let { saved ->
+            player.setMediaItems(saved.mediaItems, saved.startIndex, saved.startPositionMs)
+        }
+        player.addListener(listener)
+
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        session = MediaSession.Builder(this, player).setCallback(callback).setSessionActivity(open).build()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) },
+        )
+        island = Island(this, player, scope)
+
+        scope.launch {
+            app.prefs.filterNotNull().map { it.skipSilence }.distinctUntilChanged().collect { player.skipSilenceEnabled = it }
+        }
+        scope.launch {
+            while (true) {
+                delay(15_000)
+                if (player.isPlaying) save()
+            }
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
+
+    override fun onDestroy() {
+        save()
+        island.release()
+        scope.cancel()
+        session.release()
+        player.release()
+        super.onDestroy()
+    }
+
+    private val callback = object : MediaSession.Callback {
+        /** Addresses never cross the process border, so they are filled in, and checked, here. */
+        override fun onAddMediaItems(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> = Futures.immediateFuture(
+            mediaItems.mapNotNull { item -> item.trackOrNull()?.let { runCatching { it.toMediaItem(high) }.getOrNull() } },
+        )
+
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
+            readSaved()?.let { Futures.immediateFuture(it) }
+                ?: Futures.immediateFailedFuture(UnsupportedOperationException("Belum ada antrean"))
+    }
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(
+                    Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED,
+                    Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED,
+                )
+            ) save()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            recovery?.cancel()
+            recorded = null
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            history?.cancel()
+            if (!isPlaying) return
+            failures = 0
+            history = scope.launch {
+                delay(5_000) // skipped songs do not belong in the history
+                while (true) {
+                    val item = player.currentMediaItem
+                    if (item != null && item != recorded) {
+                        recorded = item
+                        item.trackOrNull()?.let { app.library.dao.recordPlay(it, System.currentTimeMillis()) }
+                    }
+                    delay(5_000)
+                }
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val index = player.currentMediaItemIndex
+            val track = player.currentMediaItem?.trackOrNull() ?: return
+            if (getSystemService(ConnectivityManager::class.java).activeNetwork == null && track.streamUrl.startsWith("https")) {
+                app.messages.tryEmit("Koneksi terputus. Tekan putar untuk mencoba lagi")
+                return
+            }
+            recovery?.cancel()
+            recovery = scope.launch { recover(track, index) }
+        }
+    }
+
+    /** A dead stream is replaced by the same song from another source; if there is none, the next song plays. */
+    private suspend fun recover(track: Track, index: Int) {
+        failures++
+        val other = if (failures <= 3) attempt { app.library.findAlternative(track) }.getOrNull() else null
+        val item = other?.let { runCatching { it.toMediaItem(high) }.getOrNull() }
+        when {
+            item != null -> {
+                app.messages.tryEmit("${track.source.label} bermasalah, diputar dari ${other.source.label}")
+                player.replaceMediaItem(index, item)
+                player.seekTo(index, 0)
+            }
+            failures <= 3 && player.hasNextMediaItem() -> {
+                app.messages.tryEmit("\"${track.title}\" tidak bisa diputar, lanjut ke lagu berikutnya")
+                player.seekToNextMediaItem()
+            }
+            else -> {
+                app.messages.tryEmit("\"${track.title}\" tidak bisa diputar")
+                return
+            }
+        }
+        player.prepare()
+        player.play()
+    }
+
+    private fun save() {
+        val tracks = (0 until player.mediaItemCount).mapNotNull {
+            player.getMediaItemAt(it).mediaMetadata.extras?.getString("track")
+        }
+        val json = JSONObject().put("index", player.currentMediaItemIndex).put("position", player.currentPosition)
+            .put("shuffle", player.shuffleModeEnabled).put("repeat", player.repeatMode).put("tracks", JSONArray(tracks))
+        app.scope.launch(writer) {
+            val out = file.startWrite()
+            try {
+                out.write(json.toString().toByteArray())
+                file.finishWrite(out)
+            } catch (_: java.io.IOException) {
+                file.failWrite(out)
+            }
+        }
+    }
+
+    private fun readSaved(): MediaSession.MediaItemsWithStartPosition? = runCatching {
+        val json = JSONObject(file.readFully().decodeToString())
+        val tracks = json.getJSONArray("tracks")
+        val items = (0 until tracks.length()).map { Track.fromJson(tracks.getString(it)).toMediaItem(high) }
+        if (items.isEmpty()) return null
+        player.shuffleModeEnabled = json.optBoolean("shuffle")
+        player.repeatMode = json.optInt("repeat")
+        MediaSession.MediaItemsWithStartPosition(items, json.getInt("index").coerceIn(items.indices), json.getLong("position"))
+    }.getOrNull()
+}

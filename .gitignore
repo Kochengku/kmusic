@@ -1,0 +1,13 @@
+.gradle/
+build/
+.idea/
+.kotlin/
+*.iml
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+graphify-out/
+e2e-out/

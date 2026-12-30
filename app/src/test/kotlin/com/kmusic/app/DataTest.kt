@@ -1,0 +1,91 @@
+package com.kmusic.app
+
+import com.kmusic.app.data.*
+import com.kmusic.app.studio.normalise
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+/** The JSON files are real answers from the sources, shortened. */
+class DataTest {
+    private fun json(name: String) = JSONObject(javaClass.getResource("/$name.json")!!.readText())
+    private fun track(key: String, title: String, artist: String) = Track(key, Source.AUDIUS, title, artist, "https://a.example/$key")
+
+    private fun check(tracks: List<Track>) {
+        assertTrue(tracks.isNotEmpty())
+        tracks.forEach {
+            assertTrue(it.title, it.title.isNotBlank() && it.artist.isNotBlank() && it.license.isNotBlank())
+            assertTrue(it.streamUrl, isPlayableUrl(it.streamUrl))
+            assertTrue("${it.title} ${it.durationMs}", it.durationMs in 1_000..36_000_000)
+            assertEquals(it, Track.fromJson(it.toJson()))
+        }
+    }
+
+    @Test fun audius() = check(audiusTracks(json("audius").getJSONArray("data")))
+    @Test fun commons() = check(commonsTracks(json("commons")))
+
+    @Test fun gatedAudiusTracksAreSkipped() {
+        val data = json("audius").getJSONArray("data")
+        val before = audiusTracks(data).size
+        data.getJSONObject(0).put("is_stream_gated", true)
+        assertEquals(before - 1, audiusTracks(data).size)
+    }
+
+    @Test fun archiveItem() {
+        val tracks = archiveTracks(json("archive_item"))
+        check(tracks)
+        assertEquals("I'm a Sir", tracks[0].title)
+        assertEquals("Frau", tracks[0].artist)
+        assertEquals("CC BY-NC-SA 3.0", tracks[0].license)
+        assertEquals(205_320, tracks[0].durationMs)
+    }
+
+    @Test fun archiveItemWithoutLicenceIsRefused() {
+        val item = json("archive_item")
+        item.getJSONObject("metadata").remove("licenseurl")
+        assertTrue(archiveTracks(item).isEmpty())
+    }
+
+    @Test fun openverse() {
+        val tracks = openverseTracks(json("openverse"))
+        check(tracks)
+        assertTrue(tracks[0].lowUrl.endsWith("mp31"))
+    }
+
+    @Test fun lengths() {
+        assertEquals(205_320, archiveLengthMs("205.32"))
+        assertEquals(760_000, archiveLengthMs("12:40"))
+        assertEquals(3_723_000, archiveLengthMs("1:02:03"))
+        assertEquals(0, archiveLengthMs(""))
+        assertEquals("1:02:03", formatDuration(3_723_000))
+        assertEquals("3:05", formatDuration(185_000))
+    }
+
+    @Test fun mergeTakesTurnsAndDropsRepeats() {
+        val a = listOf(track("a1", "Satu", "X"), track("a2", "Dua", "X"))
+        val b = listOf(track("b1", "satu (Live)", "x"), track("b2", "Tiga", "Y"))
+        assertEquals(listOf("a1", "a2", "b2"), mergeResults(listOf(a, b)).map { it.key })
+    }
+
+    @Test fun onlySafeAddressesPlay() {
+        assertTrue(isPlayableUrl("https://archive.org/a.mp3"))
+        assertTrue(isPlayableUrl("content://media/1"))
+        listOf("http://a.example/a.mp3", "file:///data/data/x", "", "https://", "javascript:alert(1)").forEach { assertFalse(it, isPlayableUrl(it)) }
+    }
+
+    @Test fun youtubeLinks() {
+        listOf(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ?t=3", "https://m.youtube.com/watch?app=x&v=dQw4w9WgXcQ",
+            "https://youtube.com/shorts/dQw4w9WgXcQ",
+        ).forEach { assertEquals(it, "dQw4w9WgXcQ", youtubeVideoId(it)) }
+        assertNull(youtubeVideoId("lagu gamelan"))
+    }
+
+    @Test fun envelopeIsScaled() {
+        val e = normalise(List(60) { 0.1f + 0.01f * it })!!
+        assertEquals(0f, e.first(), 0.001f)
+        assertEquals(1f, e.last(), 0.001f)
+        assertNull(normalise(List(60) { 0.2f })) // silence has no beat
+        assertNull(normalise(listOf(1f)))
+    }
+}

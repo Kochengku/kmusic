@@ -1,0 +1,626 @@
+package com.kmusic.app.studio
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Camera
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.text.TextPaint
+import android.text.TextUtils
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
+import androidx.core.graphics.withSave
+import com.kmusic.app.data.formatDuration
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Draws one moment of a design. The preview, the PNG and every video frame use this same code.
+ * All sizes are for a 1080 wide page; [draw] scales the canvas to fit. Not thread safe: use one per thread.
+ */
+class StudioRenderer(
+    private val context: Context, private val photo: Bitmap, private val cover: Bitmap?, private val envelope: FloatArray?,
+) {
+    private val soft = blurred(photo)
+    private val tint = dominantColor(photo)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+    private val camera = Camera()
+    private val matrix = Matrix()
+    private val path = Path()
+    private val dots = Random(7).let { r -> List(34) { floatArrayOf(r.nextFloat(), r.nextFloat(), 2f + r.nextFloat() * 5f, 1f + r.nextInt(2), r.nextFloat()) } }
+
+    private var h = 1920f
+    private var t = 0f
+    private lateinit var s: StudioSpec
+    private var textFont: StudioFont? = null
+
+    private fun has(e: Effect) = e in s.effects
+
+    /** -1..1, [cycles] whole turns per loop. */
+    private fun wave(cycles: Int, phase: Float = 0f) = sin(2 * PI.toFloat() * (t / LOOP_SECONDS * cycles + phase))
+
+    /** Loudness 0..1: measured from the song when available, else its tempo, else a slow breath. */
+    private fun level(at: Float = t): Float {
+        val time = ((at % LOOP_SECONDS) + LOOP_SECONDS) % LOOP_SECONDS
+        if (envelope != null && envelope.isNotEmpty()) return envelope[(time * FPS).toInt() % envelope.size]
+        if (s.bpm > 0) {
+            val beats = max(1, (s.bpm * LOOP_SECONDS / 60).roundToInt())
+            return exp(-3.5f * ((time / LOOP_SECONDS * beats) % 1f))
+        }
+        return 0.5f + 0.35f * sin(2 * PI.toFloat() * time / LOOP_SECONDS * 4)
+    }
+
+    private val pulse get() = if (has(Effect.PULSE)) level() else 0.4f
+
+    fun draw(canvas: Canvas, width: Int, height: Int, seconds: Float, spec: StudioSpec) {
+        s = spec
+        t = seconds % LOOP_SECONDS
+        h = 1080f * height / width
+        canvas.withSave {
+            scale(width / 1080f, width / 1080f)
+            clipRect(0f, 0f, 1080f, h)
+            when (spec.template) {
+                Template.PLAYER -> player()
+                Template.DARK_GLASS -> darkGlass()
+                Template.NEON -> neon()
+                Template.LIQUID -> liquid()
+                Template.RETRO -> retro()
+                Template.MINIMAL -> minimal()
+                Template.ALBUM_3D -> album3d()
+                Template.CINEMATIC -> cinematic()
+            }
+        }
+    }
+
+    private val tall get() = h > 1400
+    private val shift get() = s.textY * (if (tall) 260f else 110f)
+
+    // Templates
+
+    private fun Canvas.player() {
+        backdrop(ColorUtils.blendARGB(tint, Color.BLACK, 0.35f), 0xFF0E0E0F.toInt())
+        particles()
+        val side = if (tall) 920f else 600f
+        val left = (1080 - side) / 2
+        val top = if (tall) 260f else 70f
+        tilted(540f, top + side / 2) {
+            glowFrame(RectF(left, top, left + side, top + side), 28f)
+            shadow(RectF(left, top, left + side, top + side), 28f)
+            photo(RectF(left, top, left + side, top + side), 28f)
+        }
+        reflection(RectF(left, top, left + side, top + side), 28f)
+        val y = top + side + (if (tall) 130f else 84f) + shift
+        label(s.title, left, y, side, if (tall) 64f else 48f, Color.WHITE, bold = true)
+        label(s.artist, left, y + if (tall) 62f else 46f, side, if (tall) 42f else 32f, 0xFFB3B3B3.toInt())
+        val bar = y + if (tall) 140f else 90f
+        extras(left, bar + if (tall) 330f else 0f, side, if (tall) 90f else 0f)
+        progress(left, bar, side)
+        controls(540f, bar + if (tall) 170f else 90f, if (tall) 1f else 0.62f)
+    }
+
+    private fun Canvas.darkGlass() {
+        full(soft, 1.15f)
+        drawColor(Color.argb(150, 10, 10, 12))
+        drift()
+        particles()
+        val side = if (tall) 900f else 620f
+        val left = (1080 - side) / 2
+        val top = if (tall) 220f else 56f
+        val tallness = if (tall) 1080f else 560f
+        val card = RectF(left, top, left + side, top + tallness)
+        tilted(card.centerX(), card.centerY()) {
+            glowFrame(card, 56f)
+            shadow(card, 56f)
+            photo(card, 56f)
+            edge(card, 56f)
+        }
+        reflection(card, 56f)
+        val panel = if (tall) RectF(90f, 1390f + shift, 990f, 1690f + shift) else RectF(130f, 700f + shift, 950f, 980f + shift)
+        glass(panel, 48f, Color.argb(90, 28, 28, 31))
+        nowPlaying(panel)
+    }
+
+    private fun Canvas.neon() {
+        drawColor(0xFF08080A.toInt())
+        radial(540f, h * 0.42f, 900f, ColorUtils.setAlphaComponent(s.accent, (34 + 40 * pulse).toInt()))
+        drift()
+        particles()
+        val side = if (tall) 800f else 560f
+        val left = (1080 - side) / 2
+        val top = if (tall) 330f else 90f
+        val rect = RectF(left, top, left + side, top + side * if (tall) 1.12f else 1f)
+        val second = shiftHue(s.accent, 150f)
+        tilted(rect.centerX(), rect.centerY()) {
+            photo(rect, 40f)
+            tube(RectF(rect).apply { inset(-26f, -26f) }, 62f, s.accent)
+            tube(RectF(rect).apply { inset(-52f, -52f) }, 84f, second)
+        }
+        reflection(rect, 40f)
+        val y = rect.bottom + (if (tall) 200f else 130f) + shift
+        if (has(Effect.GLOW)) glowText(s.title, y, if (tall) 86f else 60f, s.accent)
+        label(s.title, 540f, y, 940f, if (tall) 86f else 60f, Color.WHITE, center = true)
+        label(s.artist, 540f, y + if (tall) 70f else 48f, 900f, if (tall) 42f else 32f, ColorUtils.blendARGB(second, Color.WHITE, 0.4f), center = true)
+        if (tall) extras(140f, y + 260f, 800f, 170f) else extras(240f, y + 145f, 600f, 70f)
+    }
+
+    private fun Canvas.liquid() {
+        photo(RectF(0f, 0f, 1080f, h), 0f)
+        vertical(Color.argb(30, 0, 0, 0), Color.argb(130, 0, 0, 0))
+        drift()
+        particles()
+        val panel = if (tall) RectF(80f, 1400f + shift, 1000f, 1690f + shift) else RectF(80f, 730f + shift, 1000f, 1000f + shift)
+        glowFrame(panel, 90f)
+        shadow(panel, 90f)
+        lens(panel, 90f)
+        nowPlaying(panel, inset = 24f)
+        // A drop that swells with the music.
+        val r = 74f + 10f * pulse
+        val cx = 1000f - 74f
+        val cy = panel.top - 130f + 14f * wave(1)
+        val drop = RectF(cx - r, cy - r, cx + r, cy + r)
+        shadow(drop, r)
+        lens(drop, r)
+        bars(cx - 34f, cy + 26f, 68f, 52f, 4, Color.WHITE)
+    }
+
+    private fun Canvas.retro() {
+        drawColor(0xFFF0E2C3.toInt())
+        // A low sun of printed bands.
+        val cx = 540f
+        val cy = if (tall) 760f else 430f
+        intArrayOf(0xFFE9B44C.toInt(), 0xFFE07A3F.toInt(), s.accent, 0xFF7A2E2E.toInt()).forEachIndexed { i, c ->
+            fill.reset(c)
+            drawCircle(cx, cy, (if (tall) 620f else 470f) - i * (if (tall) 62f else 48f) + 8f * pulse, fill)
+        }
+        particles(0xFF7A2E2E.toInt())
+        val side = if (tall) 700f else 470f
+        val frame = RectF(cx - side / 2 - 34f, cy - side / 2 - 34f, cx + side / 2 + 34f, cy + side / 2 + 130f)
+        withSave {
+            rotate(-3f, cx, cy)
+            tilted(cx, cy) {
+                shadow(frame, 6f)
+                fill.reset(0xFFFBF7EC.toInt())
+                drawRoundRect(frame, 6f, 6f, fill)
+                photo(RectF(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2), 2f)
+                label(s.artist, cx, cy + side / 2 + 86f, side, 58f, 0xFF4A3A2A.toInt(), center = true)
+            }
+        }
+        val y = (if (tall) 1400f else 880f) + shift
+        label(s.title, 540f, y, 960f, if (tall) 120f else 88f, 0xFF3B1F1A.toInt(), center = true)
+        if (tall) {
+            reel(300f, y + 190f, 74f)
+            reel(780f, y + 190f, 74f)
+            line.reset(0xFF3B1F1A.toInt(), 6f)
+            drawLine(300f, y + 264f, 780f, y + 264f, line)
+            extras(410f, y + 235f, 260f, 90f)
+        } else extras(390f, y + 120f, 300f, 60f)
+    }
+
+    private fun Canvas.minimal() {
+        drawColor(0xFFF6F6F4.toInt())
+        drift()
+        particles(0xFF9A9A98.toInt())
+        val m = 110f
+        val rect = if (tall) RectF(m, 200f, 1080 - m, 1270f) else RectF(m, 80f, 1080 - m, 740f)
+        tilted(rect.centerX(), rect.centerY()) { glowFrame(rect, 4f); photo(rect, 4f) }
+        reflection(rect, 4f)
+        val y = rect.bottom + (if (tall) 120f else 82f) + shift
+        label(s.title, m, y, 860f, if (tall) 58f else 46f, 0xFF171717.toInt(), bold = true)
+        label(s.artist, m, y + if (tall) 58f else 46f, 860f, if (tall) 36f else 30f, 0xFF6B6B6B.toInt())
+        if (tall) extras(m, y + 220f, 860f, 90f) else extras(m, y + 130f, 860f, 50f)
+    }
+
+    private fun Canvas.album3d() {
+        full(soft, 1.2f)
+        drawColor(Color.argb(120, 12, 12, 14))
+        drift()
+        particles()
+        val side = if (tall) 740f else 520f
+        val cx = 540f
+        val cy = if (tall) 760f else 390f
+        val rect = RectF(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2)
+        val angle = if (has(Effect.TILT)) -22f + 16f * wave(1) else -18f
+        tilted(cx, cy, 6f, angle) {
+            glowFrame(rect, 10f)
+            // The sleeve is a stack of thin layers behind the cover.
+            for (i in 14 downTo 1) {
+                fill.reset(ColorUtils.blendARGB(0xFF2C2C30.toInt(), 0xFF6A6A70.toInt(), i / 14f))
+                drawRoundRect(RectF(rect).apply { offset(i * 2.2f, i * 0.5f) }, 10f, 10f, fill)
+            }
+            photo(rect, 8f)
+            sheen(rect, 8f)
+            reflection(rect, 8f)
+        }
+        val y = (if (tall) 1440f else 860f) + shift
+        label(s.title, 540f, y, 940f, if (tall) 76f else 56f, Color.WHITE, bold = true, center = true)
+        label(s.artist, 540f, y + if (tall) 68f else 52f, 900f, if (tall) 42f else 32f, s.accent, center = true)
+        extras(290f, y + (if (tall) 210f else 130f), 500f, if (tall) 90f else 50f)
+    }
+
+    private fun Canvas.cinematic() {
+        photo(RectF(0f, 0f, 1080f, h), 0f, 1.06f + 0.03f * wave(1))
+        vertical(Color.argb(70, 0, 0, 0), Color.argb(215, 0, 0, 0))
+        drift()
+        particles()
+        val bar = if (tall) 170f else 90f
+        fill.reset(Color.BLACK)
+        drawRect(0f, 0f, 1080f, bar, fill)
+        drawRect(0f, h - bar, 1080f, h, fill)
+        val y = h - bar - (if (tall) 250f else 150f) + shift
+        label(s.title, 540f, y, 960f, if (tall) 118f else 84f, Color.WHITE, center = true)
+        line.reset(s.accent, 3f)
+        val half = 60f + 60f * pulse
+        drawLine(540f - half, y + 48f, 540f + half, y + 48f, line)
+        label(s.artist, 540f, y + 120f, 900f, 40f, s.accent, center = true)
+        extras(290f, y + 215f, 500f, 60f)
+        glowFrame(RectF(0f, bar, 1080f, h - bar), 0f)
+    }
+
+    // Building blocks
+
+    private fun Paint.reset(c: Int, width: Float = 0f) {
+        shader = null
+        xfermode = null
+        color = c
+        strokeWidth = width
+    }
+
+    private fun Canvas.nowPlaying(p: RectF, inset: Float = 0f) {
+        val pad = 36f + inset
+        val size = 128f
+        val art = RectF(p.left + pad, p.top + 36f, p.left + pad + size, p.top + 36f + size)
+        image(cover ?: photo, art, 24f)
+        val x = art.right + 28f
+        val w = p.right - pad - x
+        label(s.title, x, p.top + 92f, w, 46f, Color.WHITE, bold = true)
+        label(s.artist, x, p.top + 144f, w, 34f, 0xFFD0D0D4.toInt())
+        val y = p.bottom - 62f
+        val extra = s.template == Template.DARK_GLASS && (has(Effect.WAVEFORM) || has(Effect.EQUALIZER))
+        if (extra) extras(p.left + pad, y + 22f, p.width() - 2 * pad, 62f) else progress(p.left + pad, y - 6f, p.width() - 2 * pad)
+    }
+
+    /** Waveform and equaliser share one slot; with both on, the bars stand on the wave. */
+    private fun Canvas.extras(x: Float, bottom: Float, w: Float, height: Float) {
+        if (height <= 0) return
+        if (has(Effect.EQUALIZER)) bars(x, bottom, w, height, (w / 24f).toInt().coerceAtLeast(4), s.accent)
+        if (has(Effect.WAVEFORM)) {
+            line.reset(s.accent, 5f)
+            path.rewind()
+            val mid = bottom - height / 2
+            for (i in 0..96) {
+                val u = i / 96f
+                val a = level(t - (1 - u) * 2f) * sin(PI.toFloat() * u) // the last two seconds roll by
+                val y = mid + a * height / 2 * sin(u * 60f + 2 * PI.toFloat() * t / LOOP_SECONDS * 8)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x + u * w, y)
+            }
+            drawPath(path, line)
+        }
+    }
+
+    private fun Canvas.bars(x: Float, bottom: Float, w: Float, height: Float, count: Int, color: Int) {
+        val gap = w / count
+        fill.reset(color)
+        for (i in 0 until count) {
+            // Each bar hears the song a moment later than its neighbour nearer the middle.
+            val far = abs(i - (count - 1) / 2f) / count
+            val v = (0.12f + 0.88f * level(t - far * 0.9f) * (1f - far * 0.7f) * (0.75f + 0.25f * wave(8 + i % 3, i * 0.37f))).coerceIn(0.08f, 1f)
+            val bw = gap * 0.55f
+            drawRoundRect(x + i * gap, bottom - v * height, x + i * gap + bw, bottom, bw / 2, bw / 2, fill)
+        }
+    }
+
+    private fun Canvas.progress(x: Float, y: Float, w: Float) {
+        val u = 0.15f + 0.7f * t / LOOP_SECONDS
+        line.reset(Color.argb(80, 255, 255, 255), 8f)
+        drawLine(x, y, x + w, y, line)
+        line.reset(Color.WHITE, 8f)
+        drawLine(x, y, x + w * u, y, line)
+        fill.reset(Color.WHITE)
+        drawCircle(x + w * u, y, 12f, fill)
+        if (s.durationMs > 0) {
+            label(formatDuration((s.durationMs * u).toLong()), x, y + 46f, 200f, 26f, 0xFFC4C4C8.toInt())
+            label(formatDuration(s.durationMs), x + w, y + 46f, 200f, 26f, 0xFFC4C4C8.toInt(), end = true)
+        }
+    }
+
+    private fun Canvas.controls(cx: Float, cy: Float, k: Float) = withSave {
+        translate(cx, cy)
+        scale(k, k)
+        fill.reset(Color.WHITE)
+        drawCircle(0f, 0f, 66f + 4f * pulse, fill)
+        for (side in intArrayOf(-1, 1)) {
+            path.rewind()
+            path.moveTo(side * 170f, -30f); path.lineTo(side * 222f, 0f); path.lineTo(side * 170f, 30f); path.close()
+            drawPath(path, fill)
+            drawRoundRect(side * 228f - 4f, -30f, side * 228f + 4f, 30f, 4f, 4f, fill)
+        }
+        fill.reset(0xFF111111.toInt())
+        drawRoundRect(-22f, -26f, -8f, 26f, 4f, 4f, fill)
+        drawRoundRect(8f, -26f, 22f, 26f, 4f, 4f, fill)
+    }
+
+    private fun Canvas.reel(cx: Float, cy: Float, r: Float) = withSave {
+        line.reset(0xFF3B1F1A.toInt(), 6f)
+        drawCircle(cx, cy, r, line)
+        rotate(360f * 2 * t / LOOP_SECONDS, cx, cy)
+        fill.reset(0xFF3B1F1A.toInt())
+        repeat(6) {
+            rotate(60f, cx, cy)
+            drawRoundRect(cx - 5f, cy - r + 16f, cx + 5f, cy - r + 40f, 4f, 4f, fill)
+        }
+        line.strokeWidth = 5f
+        drawCircle(cx, cy, r * 0.32f, line)
+    }
+
+    private fun Canvas.tilted(cx: Float, cy: Float, rx: Float = 4f * wave(1, 0.25f), ry: Float = 9f * wave(1), block: Canvas.() -> Unit) {
+        // The album template is always turned; the others only with the effect on.
+        if (!has(Effect.TILT) && s.template != Template.ALBUM_3D) return block()
+        camera.save()
+        camera.setLocation(0f, 0f, -26f)
+        camera.rotateX(rx)
+        camera.rotateY(ry)
+        camera.getMatrix(matrix)
+        camera.restore()
+        matrix.preTranslate(-cx, -cy)
+        matrix.postTranslate(cx, cy)
+        val m = Matrix(matrix)
+        withSave { concat(m); block() }
+    }
+
+    /** The user's photo, cropped to fill [r]. With parallax it slides a little inside its frame. */
+    private fun Canvas.photo(r: RectF, radius: Float, extraZoom: Float = 1f) {
+        val move = has(Effect.PARALLAX)
+        val zoom = s.zoom * extraZoom * if (move) 1.08f else 1f
+        val k = max(r.width() / photo.width, r.height() / photo.height) * zoom
+        val freeX = (photo.width * k - r.width()) / 2
+        val freeY = (photo.height * k - r.height()) / 2
+        val dx = (s.photoX + if (move) 0.35f * wave(1) else 0f).coerceIn(-1f, 1f) * freeX
+        val dy = (s.photoY + if (move) 0.2f * wave(1, 0.25f) else 0f).coerceIn(-1f, 1f) * freeY
+        textured(photo, k, r.centerX() - photo.width * k / 2 + dx, r.centerY() - photo.height * k / 2 + dy)
+        drawRoundRect(r, radius, radius, fill)
+    }
+
+    private fun Canvas.image(b: Bitmap, r: RectF, radius: Float) {
+        val k = max(r.width() / b.width, r.height() / b.height)
+        textured(b, k, r.centerX() - b.width * k / 2, r.centerY() - b.height * k / 2)
+        drawRoundRect(r, radius, radius, fill)
+    }
+
+    private val shaders = HashMap<Bitmap, BitmapShader>()
+
+    private fun textured(b: Bitmap, k: Float, x: Float, y: Float) {
+        fill.reset(Color.BLACK)
+        matrix.setScale(k, k)
+        matrix.postTranslate(x, y)
+        fill.shader = shaders.getOrPut(b) { BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }.apply { setLocalMatrix(matrix) }
+    }
+
+    /** The blurred photo as background; it moves against the photo, which gives the depth. */
+    private fun Canvas.full(b: Bitmap, zoom: Float) {
+        val k = max(1080f / b.width, h / b.height) * zoom
+        val dx = if (has(Effect.PARALLAX)) -60f * wave(1) else 0f
+        textured(b, k, 540f - b.width * k / 2 + dx, h / 2 - b.height * k / 2)
+        drawRect(0f, 0f, 1080f, h, fill)
+    }
+
+    private fun Canvas.lens(r: RectF, radius: Float) {
+        // The photo behind the glass, blurred, enlarged and brighter.
+        val k = max(1080f / soft.width, h / soft.height) * 1.25f
+        textured(soft, k, 540f - soft.width * k / 2, h / 2 - soft.height * k / 2)
+        drawRoundRect(r, radius, radius, fill)
+        fill.reset(Color.argb(70, 20, 20, 24))
+        drawRoundRect(r, radius, radius, fill)
+        edge(r, radius)
+        line.reset(Color.WHITE, 5f)
+        line.shader = LinearGradient(
+            r.left, r.top, r.right, r.bottom,
+            intArrayOf(Color.argb(220, 255, 255, 255), Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(150, 255, 255, 255)),
+            floatArrayOf(0f, 0.3f, 0.7f, 1f), Shader.TileMode.CLAMP,
+        )
+        val i = RectF(r).apply { inset(4f, 4f) }
+        drawRoundRect(i, radius - 4f, radius - 4f, line)
+    }
+
+    private fun Canvas.glass(r: RectF, radius: Float, color: Int) {
+        shadow(r, radius)
+        fill.reset(color)
+        drawRoundRect(r, radius, radius, fill)
+        edge(r, radius)
+    }
+
+    private fun Canvas.edge(r: RectF, radius: Float) {
+        line.reset(Color.WHITE, 2f)
+        line.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.argb(110, 255, 255, 255), Color.argb(24, 255, 255, 255), Shader.TileMode.CLAMP)
+        drawRoundRect(r, radius, radius, line)
+    }
+
+    /** Light crossing the sleeve as it turns. */
+    private fun Canvas.sheen(r: RectF, radius: Float) {
+        val x = r.centerX() + r.width() * wave(1)
+        fill.reset(Color.WHITE)
+        fill.shader = LinearGradient(
+            x - 160f, r.top, x + 160f, r.bottom, intArrayOf(Color.TRANSPARENT, Color.argb(60, 255, 255, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP,
+        )
+        drawRoundRect(r, radius, radius, fill)
+    }
+
+    // Soft edges are built from wide faint strokes: blur filters do not work on hardware canvases.
+    private fun Canvas.shadow(r: RectF, radius: Float) {
+        for (i in 1..7) {
+            fill.reset(Color.argb(14, 0, 0, 0))
+            val o = RectF(r).apply { inset(-i * 5f, -i * 5f); offset(0f, 16f) }
+            drawRoundRect(o, radius + i * 5f, radius + i * 5f, fill)
+        }
+    }
+
+    private fun Canvas.glowFrame(r: RectF, radius: Float) {
+        if (!has(Effect.GLOW)) return
+        val strength = 0.35f + 0.65f * pulse
+        for (i in 1..7) {
+            line.reset(ColorUtils.setAlphaComponent(s.accent, (30 * strength).toInt()), i * 11f)
+            drawRoundRect(r, radius, radius, line)
+        }
+    }
+
+    private fun Canvas.tube(r: RectF, radius: Float, color: Int) {
+        if (has(Effect.GLOW)) {
+            val strength = 0.45f + 0.55f * pulse
+            for (i in 1..7) {
+                line.reset(ColorUtils.setAlphaComponent(color, (34 * strength).toInt()), 6f + i * 9f)
+                drawRoundRect(r, radius, radius, line)
+            }
+        }
+        line.reset(color, 9f)
+        drawRoundRect(r, radius, radius, line)
+        line.reset(ColorUtils.blendARGB(color, Color.WHITE, 0.75f), 4f)
+        drawRoundRect(r, radius, radius, line)
+    }
+
+    private fun Canvas.glowText(value: String, y: Float, size: Float, color: Int) {
+        text.style = Paint.Style.STROKE
+        text.strokeJoin = Paint.Join.ROUND
+        for (i in 1..5) {
+            text.strokeWidth = i * 9f
+            label(value, 540f, y, 940f, size, ColorUtils.setAlphaComponent(color, (16 + 20 * pulse).toInt()), center = true)
+        }
+        text.style = Paint.Style.FILL
+    }
+
+    private fun Canvas.reflection(r: RectF, radius: Float) {
+        if (!has(Effect.REFLECTION)) return
+        val height = r.height() * 0.28f
+        val area = RectF(r.left, r.bottom + 14f, r.right, r.bottom + 14f + height)
+        val layer = saveLayer(area, null)
+        withSave {
+            scale(1f, -1f, 0f, r.bottom + 7f)
+            photo(r, radius)
+        }
+        fill.reset(Color.BLACK)
+        fill.shader = LinearGradient(0f, area.top, 0f, area.bottom, Color.argb(95, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        fill.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        drawRect(area, fill)
+        fill.xfermode = null
+        restoreToCount(layer)
+    }
+
+    private fun Canvas.backdrop(top: Int, bottom: Int) {
+        val warm = if (has(Effect.GRADIENT)) shiftHue(top, 18f * wave(1)) else top
+        vertical(warm, bottom)
+    }
+
+    private fun Canvas.vertical(top: Int, bottom: Int) {
+        fill.reset(Color.BLACK)
+        fill.shader = LinearGradient(0f, 0f, 0f, h, top, bottom, Shader.TileMode.CLAMP)
+        drawRect(0f, 0f, 1080f, h, fill)
+    }
+
+    private fun Canvas.radial(x: Float, y: Float, r: Float, color: Int) {
+        fill.reset(Color.BLACK)
+        fill.shader = RadialGradient(x, y, r, color, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        drawRect(0f, 0f, 1080f, h, fill)
+    }
+
+    /** Two slow pools of colour. */
+    private fun Canvas.drift() {
+        if (!has(Effect.GRADIENT)) return
+        radial(300f + 260f * wave(1), h * 0.3f, 760f, ColorUtils.setAlphaComponent(s.accent, 60))
+        radial(780f - 260f * wave(1), h * 0.75f, 760f, ColorUtils.setAlphaComponent(shiftHue(s.accent, 40f), 60))
+    }
+
+    private fun Canvas.particles(color: Int = Color.WHITE) {
+        if (!has(Effect.PARTICLES)) return
+        for (d in dots) {
+            val y = ((d[1] - t / LOOP_SECONDS * d[3]) % 1f + 1f) % 1f
+            fill.reset(ColorUtils.setAlphaComponent(color, (70 + 70 * wave(3, d[4])).toInt()))
+            drawCircle(d[0] * 1080f + 24f * wave(1, d[4]), y * h, d[2] * (0.8f + 0.4f * pulse), fill)
+        }
+    }
+
+    private fun Canvas.label(
+        value: String, x: Float, y: Float, maxWidth: Float, size: Float, color: Int,
+        bold: Boolean = false, center: Boolean = false, end: Boolean = false,
+    ) {
+        if (value.isEmpty()) return
+        if (textFont != s.font) {
+            text.typeface = ResourcesCompat.getFont(context, s.font.res)
+            textFont = s.font
+        }
+        text.fontVariationSettings = if (s.font.variable) "'wght' ${if (bold) 700 else 500}" else null
+        text.color = color
+        text.textSize = size
+        val width = text.measureText(value)
+        if (width > maxWidth) text.textSize = size * max(0.6f, maxWidth / width)
+        text.textAlign = if (center) Paint.Align.CENTER else if (end) Paint.Align.RIGHT else Paint.Align.LEFT
+        drawText(TextUtils.ellipsize(value, text, maxWidth, TextUtils.TruncateAt.END).toString(), x, y, text)
+    }
+}
+
+private fun shiftHue(color: Int, degrees: Float): Int {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(color, hsl)
+    hsl[0] = (hsl[0] + degrees + 360f) % 360f
+    return ColorUtils.HSLToColor(hsl)
+}
+
+/** The strongest colour of a picture, never so light or dark that white text stops being readable on it. */
+fun dominantColor(source: Bitmap): Int {
+    val small = source.scale(12, 12)
+    val hsl = FloatArray(3)
+    var best = floatArrayOf(0f, 0f, 0.3f)
+    var score = -1f
+    for (x in 0 until 12) for (y in 0 until 12) {
+        ColorUtils.colorToHSL(small[x, y], hsl)
+        val value = hsl[1] * (1f - abs(hsl[2] - 0.5f) * 1.6f)
+        if (value > score) { score = value; best = hsl.copyOf() }
+    }
+    best[1] = best[1].coerceAtMost(0.55f)
+    best[2] = best[2].coerceIn(0.22f, 0.36f)
+    return ColorUtils.HSLToColor(best)
+}
+
+/** Three box blurs on a tiny copy look like a wide soft blur once stretched over the page. */
+private fun blurred(source: Bitmap): Bitmap {
+    val w = 90
+    val hh = max(1, 90 * source.height / source.width)
+    val small = source.scale(w, hh).copy(Bitmap.Config.ARGB_8888, true)
+    var a = IntArray(w * hh)
+    var b = IntArray(w * hh)
+    small.getPixels(a, 0, w, 0, 0, w, hh)
+    val r = 3
+    fun pass(index: (Int, Int) -> Int, outer: Int, inner: Int) {
+        for (o in 0 until outer) for (i in 0 until inner) {
+            var red = 0; var green = 0; var blue = 0
+            for (k in -r..r) {
+                val c = a[index(o, (i + k).coerceIn(0, inner - 1))]
+                red += Color.red(c); green += Color.green(c); blue += Color.blue(c)
+            }
+            b[index(o, i)] = Color.rgb(red / (2 * r + 1), green / (2 * r + 1), blue / (2 * r + 1))
+        }
+        val swap = a; a = b; b = swap
+    }
+    repeat(3) {
+        pass({ o, i -> o * w + i }, hh, w)
+        pass({ o, i -> i * w + o }, w, hh)
+    }
+    small.setPixels(a, 0, w, 0, 0, w, hh)
+    return small
+}

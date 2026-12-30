@@ -1,0 +1,52 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v5
+      - run: ./gradlew testDebugUnitTest lintDebug --stacktrace
+      - if: failure()
+        uses: actions/upload-artifact@v5
+        with: { name: reports, path: app/build/reports }
+
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v5
+      # Secrets are absent on forks; the release APK is then built unsigned.
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.KMUSIC_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.KMUSIC_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/kmusic.p12"
+            echo "KMUSIC_KEYSTORE=$RUNNER_TEMP/kmusic.p12" >> "$GITHUB_ENV"
+            echo "KMUSIC_KEYSTORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+          fi
+      - run: ./gradlew assembleDebug assembleRelease --stacktrace
+      - name: Collect
+        run: |
+          mkdir out
+          cp app/build/outputs/apk/release/*.apk app/build/outputs/apk/debug/*.apk out/
+          ls -la out
+          for f in out/*.apk; do "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$f" | head -3 || true; done
+      - uses: actions/upload-artifact@v5
+        with: { name: apk, path: out }

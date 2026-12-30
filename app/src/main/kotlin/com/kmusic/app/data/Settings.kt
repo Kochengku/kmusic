@@ -1,0 +1,69 @@
+package com.kmusic.app.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.store by preferencesDataStore("settings")
+
+enum class ThemeMode(val label: String) { SYSTEM("Ikuti sistem"), LIGHT("Terang"), DARK("Gelap") }
+
+data class Prefs(
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val highQuality: Boolean = true,
+    val skipSilence: Boolean = false,
+    val island: Boolean = false,
+    val reduceMotion: Boolean = false,
+    val batterySaver: Boolean = false,
+    val disabled: Set<String> = emptySet(),
+    val jamendoId: String = "",
+    val youtubeKey: String = "",
+) {
+    val calm get() = reduceMotion || batterySaver
+    val streamHigh get() = highQuality && !batterySaver
+}
+
+class Settings(private val context: Context) {
+    companion object {
+        val THEME = stringPreferencesKey("theme")
+        val HIGH_QUALITY = booleanPreferencesKey("high_quality")
+        val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
+        val ISLAND = booleanPreferencesKey("island")
+        val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val BATTERY_SAVER = booleanPreferencesKey("battery_saver")
+        val DISABLED = stringSetPreferencesKey("disabled_sources")
+        val JAMENDO_ID = stringPreferencesKey("jamendo_id")
+        val YOUTUBE_KEY = stringPreferencesKey("youtube_key")
+    }
+
+    val flow: Flow<Prefs> = context.store.data.map { p ->
+        Prefs(
+            theme = ThemeMode.entries.find { it.name == p[THEME] } ?: ThemeMode.SYSTEM,
+            highQuality = p[HIGH_QUALITY] ?: true,
+            skipSilence = p[SKIP_SILENCE] ?: false,
+            island = p[ISLAND] ?: false,
+            reduceMotion = p[REDUCE_MOTION] ?: false,
+            batterySaver = p[BATTERY_SAVER] ?: false,
+            disabled = p[DISABLED].orEmpty(),
+            jamendoId = p[JAMENDO_ID].orEmpty(),
+            youtubeKey = p[YOUTUBE_KEY].orEmpty(),
+        )
+    }
+
+    suspend fun <T> set(key: Preferences.Key<T>, value: T) {
+        context.store.edit { it[key] = value }
+    }
+
+    suspend fun setSource(source: Source, enabled: Boolean) {
+        context.store.edit {
+            val now = it[DISABLED].orEmpty()
+            it[DISABLED] = if (enabled) now - source.name else now + source.name
+        }
+    }
+}

@@ -1,0 +1,363 @@
+package com.kmusic.app.ui
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings.Global
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import com.kmusic.app.App
+import com.kmusic.app.R
+import com.kmusic.app.app
+import com.kmusic.app.data.Track
+import com.kmusic.app.data.attempt
+import com.kmusic.app.data.userMessage
+import com.kmusic.app.studio.Effect
+import com.kmusic.app.studio.Format
+import com.kmusic.app.studio.LOOP_SECONDS
+import com.kmusic.app.studio.Shape
+import com.kmusic.app.studio.StudioFont
+import com.kmusic.app.studio.StudioRenderer
+import com.kmusic.app.studio.StudioSpec
+import com.kmusic.app.studio.Template
+import com.kmusic.app.studio.exportImage
+import com.kmusic.app.studio.exportVideo
+import com.kmusic.app.studio.loadEnvelope
+import com.kmusic.app.studio.saveToGallery
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+
+/** Where the movement of the design comes from. */
+enum class Beat(val label: String) {
+    NONE(""), LISTENING("Menganalisis lagu"), REAL("Bergerak mengikuti lagu asli"), TEMPO("Bergerak mengikuti tempo lagu"),
+    SOFT("Lagu tidak bisa dianalisis, gerakannya memakai irama umum"),
+}
+
+data class StudioState(
+    val spec: StudioSpec = StudioSpec(), val photo: Bitmap? = null, val track: Track? = null, val beat: Beat = Beat.NONE,
+    val renderer: StudioRenderer? = null, val opening: Boolean = false, val exporting: Float? = null,
+)
+
+class StudioVm(private val app: App) : ViewModel() {
+    val state = MutableStateFlow(StudioState())
+    private var cover: Bitmap? = null
+    private var envelope: FloatArray? = null
+    private var listening: Job? = null
+    private var export: Job? = null
+
+    fun edit(change: (StudioSpec) -> StudioSpec) = state.update { it.copy(spec = change(it.spec)) }
+
+    private suspend fun bitmap(data: Any, size: Int): Bitmap? {
+        val request = ImageRequest.Builder(app).data(data).size(size).allowHardware(false).build()
+        return (SingletonImageLoader.get(app).execute(request) as? SuccessResult)?.image?.toBitmap()
+            ?.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
+    }
+
+    private suspend fun refresh() {
+        val photo = state.value.photo ?: return
+        val renderer = withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope) }
+        state.update { it.copy(renderer = renderer) }
+    }
+
+    fun open(uri: Uri) {
+        viewModelScope.launch {
+            state.update { it.copy(opening = true) }
+            // 1440 px is enough for the 1080 px output and keeps memory near 8 MB.
+            val photo = bitmap(uri, 1440)
+            state.update { it.copy(opening = false, photo = photo ?: it.photo, spec = it.spec.copy(zoom = 1f, photoX = 0f, photoY = 0f)) }
+            if (photo == null) app.messages.emit("Foto ini tidak bisa dibuka") else refresh()
+        }
+    }
+
+    fun choose(track: Track) {
+        listening?.cancel()
+        envelope = null
+        cover = null
+        state.update {
+            it.copy(track = track, beat = Beat.LISTENING, spec = it.spec.copy(title = track.title, artist = track.artist, durationMs = track.durationMs, bpm = track.bpm))
+        }
+        listening = viewModelScope.launch {
+            if (track.artwork.isNotEmpty()) cover = bitmap(track.artwork, 480)
+            refresh()
+            envelope = withTimeoutOrNull(25_000) { attempt { loadEnvelope(app, track) }.getOrNull() }
+            state.update { it.copy(beat = if (envelope != null) Beat.REAL else if (track.bpm > 0) Beat.TEMPO else Beat.SOFT) }
+            refresh()
+        }
+    }
+
+    /** Makes the file, then hands it to [done] on the main thread. */
+    fun export(format: Format, done: suspend (File) -> Unit) {
+        val now = state.value
+        val photo = now.photo ?: return
+        if (now.exporting != null) return
+        export = viewModelScope.launch {
+            state.update { it.copy(exporting = 0f) }
+            val file = File(app.cacheDir, "studio").apply { mkdirs() }.resolve("Kmusic_${System.currentTimeMillis()}.${format.ext}")
+            attempt {
+                val renderer = withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope) }
+                if (format == Format.MP4) exportVideo(renderer, now.spec, file) { p -> state.update { it.copy(exporting = p) } }
+                else exportImage(renderer, now.spec, 1.6f, format, file)
+                done(file)
+            }.onFailure {
+                file.delete()
+                app.messages.emit("Ekspor gagal: ${it.userMessage()}")
+            }
+        }.also { job -> job.invokeOnCompletion { state.update { it.copy(exporting = null) } } }
+    }
+
+    fun cancel() { export?.cancel() }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun StudioScreen(playing: Track?) {
+    val context = LocalContext.current
+    val app = context.app
+    val vm = viewModel { StudioVm(app) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val spec = state.spec
+    val calm = LocalCalm.current
+    var choosing by remember { mutableStateOf(false) }
+    var moving by remember(calm) { mutableStateOf(!calm && Global.getFloat(context.contentResolver, Global.ANIMATOR_DURATION_SCALE, 1f) > 0f) }
+    val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let(vm::open) }
+    val pick = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
+
+    Column(Modifier.fillMaxSize().padding(sideInsets()).verticalScroll(rememberScrollState()).padding(screenPadding())) {
+        ScreenTitle("Studio") {
+            if (state.photo != null) TextButton(pick) { Text("Ganti foto") }
+        }
+        val renderer = state.renderer
+        if (renderer == null) {
+            if (state.opening) Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            else Notice(R.drawable.ic_image, "Mulai dari satu foto", "Kmusic hanya melihat foto yang kamu pilih. Semuanya dikerjakan di HP ini.", "Pilih foto") { pick() }
+        } else {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { Preview(renderer, spec, moving, vm) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center) {
+                TextButton({ moving = !moving }) { Text(if (moving) "Jeda animasi" else "Putar animasi") }
+                Shape.entries.forEach { s -> FilterChip(spec.shape == s, { vm.edit { it.copy(shape = s) } }, { Text(s.label) }, Modifier.padding(start = 8.dp)) }
+            }
+        }
+
+        SectionTitle("Lagu", state.beat.label)
+        Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ choosing = true }) { Text(if (state.track == null) "Pilih lagu" else "Ganti lagu") }
+            if (playing != null && playing.key != state.track?.key) TextButton({ vm.choose(playing) }) { Text("Pakai yang sedang diputar") }
+        }
+        OutlinedTextField(
+            spec.title, { v -> vm.edit { it.copy(title = v.take(80)) } }, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
+            label = { Text("Judul lagu") }, singleLine = true,
+        )
+        OutlinedTextField(
+            spec.artist, { v -> vm.edit { it.copy(artist = v.take(80)) } }, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp),
+            label = { Text("Nama artis") }, singleLine = true,
+        )
+
+        SectionTitle("Bingkai")
+        Chips(Template.entries, spec.template, { it.label }) { t -> vm.edit { it.with(t) } }
+        SectionTitle("Huruf dan warna")
+        Chips(StudioFont.entries, spec.font, { it.label }) { f -> vm.edit { it.copy(font = f) } }
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            items(Swatches) { (name, argb) ->
+                val on = spec.accent == argb
+                Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Pilih warna") { vm.edit { it.copy(accent = argb) } }.semantics { contentDescription = if (on) "$name, dipilih" else name }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(if (on) 36.dp else 30.dp).clip(CircleShape).background(Color(argb)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline, CircleShape))
+                }
+            }
+        }
+        SectionTitle("Efek")
+        FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Effect.entries.forEach { e ->
+                FilterChip(e in spec.effects, { vm.edit { it.copy(effects = if (e in it.effects) it.effects - e else it.effects + e) } }, { Text(e.label) })
+            }
+        }
+        SectionTitle("Posisi", "Foto juga bisa digeser langsung di pratinjau")
+        Adjust("Perbesar foto", spec.zoom, 1f..3f) { v -> vm.edit { it.copy(zoom = v) } }
+        Adjust("Foto kiri dan kanan", spec.photoX, -1f..1f) { v -> vm.edit { it.copy(photoX = v) } }
+        Adjust("Foto atas dan bawah", spec.photoY, -1f..1f) { v -> vm.edit { it.copy(photoY = v) } }
+        Adjust("Tinggi teks", spec.textY, -1f..1f) { v -> vm.edit { it.copy(textY = v) } }
+
+        if (renderer != null) ExportSection(state, vm)
+    }
+    if (choosing) ModalBottomSheet({ choosing = false }) {
+        val recent by app.library.dao.recent(50).collectAsStateWithLifecycle(emptyList())
+        val liked by app.library.dao.liked().collectAsStateWithLifecycle(emptyList())
+        val local by app.library.dao.local().collectAsStateWithLifecycle(emptyList())
+        val all = (recent + liked + local).distinctBy { it.key }
+        Text("Pilih lagu", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+        if (all.isEmpty()) Notice(R.drawable.ic_history, "Belum ada lagu", "Putar atau sukai satu lagu dulu, lalu kembali ke sini.")
+        LazyColumn {
+            items(all, { it.key }) { t -> TrackRow(t, trailing = {}) { vm.choose(t); choosing = false } }
+            item { Spacer(Modifier.navigationBarsPadding().height(16.dp)) }
+        }
+    }
+}
+
+private val Swatches = listOf(
+    "Kunyit" to 0xFFF2B84B, "Putih" to 0xFFFFFFFF, "Krem" to 0xFFE8D9B5, "Bata" to 0xFFD9542B, "Merah muda" to 0xFFFF5C8A,
+    "Hijau" to 0xFF5BD68A, "Toska" to 0xFF38E1D6, "Biru" to 0xFF4DA3FF, "Hitam" to 0xFF171717,
+).map { (n, c) -> n to c.toInt() }
+
+@Composable
+private fun <T> Chips(all: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) =
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(all) { FilterChip(it == selected, { onPick(it) }, { Text(label(it)) }) }
+    }
+
+@Composable
+private fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) =
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.width(140.dp), style = MaterialTheme.typography.bodyMedium)
+        Slider(value, onChange, Modifier.weight(1f).semantics { contentDescription = label }, valueRange = range)
+    }
+
+@Composable
+private fun Preview(renderer: StudioRenderer, spec: StudioSpec, moving: Boolean, vm: StudioVm) {
+    var seconds by remember { mutableFloatStateOf(1.6f) }
+    val lifecycle = LocalLifecycleOwner.current
+    if (moving) LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var last = 0L
+            while (true) withFrameNanos { now ->
+                // 30 pictures a second look the same as the export and cost half of 60.
+                if (now - last >= 32_000_000) {
+                    if (last != 0L) seconds = (seconds + ((now - last) / 1e9f).coerceAtMost(0.1f)) % LOOP_SECONDS
+                    last = now
+                }
+            }
+        }
+    }
+    Canvas(
+        Modifier.heightIn(max = 460.dp).aspectRatio(spec.shape.width.toFloat() / spec.shape.height, matchHeightConstraintsFirst = spec.shape == Shape.STORY)
+            .clip(CardShape).semantics { contentDescription = "Pratinjau desain ${spec.template.label}" }
+            .pointerInput(Unit) {
+                detectDragGestures { change, by ->
+                    change.consume()
+                    vm.edit { it.copy(photoX = (it.photoX + by.x / size.width * 2).coerceIn(-1f, 1f), photoY = (it.photoY + by.y / size.height * 2).coerceIn(-1f, 1f)) }
+                }
+            },
+    ) {
+        drawIntoCanvas { renderer.draw(it.nativeCanvas, size.width.toInt(), size.height.toInt(), seconds, spec) }
+    }
+}
+
+@Composable
+private fun ExportSection(state: StudioState, vm: StudioVm) {
+    val context = LocalContext.current
+    val app = context.app
+    var format by remember { mutableStateOf(Format.PNG) }
+    var waiting by remember { mutableStateOf<File?>(null) }
+    // Android 8 and 9 have no permission-free gallery; there the user picks the place.
+    val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val file = waiting
+        waiting = null
+        if (uri != null && file != null) app.scope.launch {
+            val saved = attempt { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } } } }
+            app.messages.emit(if (saved.isSuccess) "Tersimpan" else "Gagal menyimpan")
+        }
+    }
+    SectionTitle("Simpan", if (format == Format.MP4) "Video 8 detik tanpa suara. Tambahkan lagunya di Instagram atau WhatsApp" else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}")
+    Chips(Format.entries, format, { it.label }) { format = it }
+    val progress = state.exporting
+    if (progress != null) Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        LinearProgressIndicator({ progress }, Modifier.weight(1f).semantics { contentDescription = "Mengekspor" })
+        TextButton(vm::cancel) { Text("Batal") }
+    } else Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button({
+            vm.export(format) { file ->
+                if (Build.VERSION.SDK_INT >= 29) {
+                    saveToGallery(context, file, format)
+                    app.messages.emit("Tersimpan di galeri, folder Kmusic")
+                } else { waiting = file; place.launch(file.name) }
+            }
+        }) { Text("Simpan ke galeri") }
+        OutlinedButton({
+            vm.export(format) { file ->
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                val send = Intent(Intent.ACTION_SEND).setType(format.mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = android.content.ClipData.newRawUri(null, uri)
+                context.startActivity(Intent.createChooser(send, "Bagikan ke"))
+            }
+        }) { Glyph(R.drawable.ic_share, null, size = 18.dp); Spacer(Modifier.width(8.dp)); Text("Bagikan") }
+    }
+}

@@ -1,0 +1,221 @@
+package com.kmusic.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kmusic.app.App
+import com.kmusic.app.R
+import com.kmusic.app.app
+import com.kmusic.app.data.Found
+import com.kmusic.app.data.HttpError
+import com.kmusic.app.data.Source
+import com.kmusic.app.data.Track
+import com.kmusic.app.data.Video
+import com.kmusic.app.data.attempt
+import com.kmusic.app.data.enc
+import com.kmusic.app.data.mergeResults
+import com.kmusic.app.data.userMessage
+import com.kmusic.app.data.youtubeVideoId
+import com.kmusic.app.data.youtubeVideos
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class Answer(
+    val tracks: List<Track> = emptyList(), val first: Found = Found(), val page: Int = 0,
+    val loading: Boolean = true, val end: Boolean = false, val error: String? = null,
+)
+
+data class SearchState(val query: String = "", val answers: Map<Source, Answer> = emptyMap(), val videos: List<Video> = emptyList())
+
+class SearchVm(private val app: App) : ViewModel() {
+    val state = MutableStateFlow(SearchState())
+    private var job: Job? = null
+
+    fun search(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        job?.cancel()
+        job = viewModelScope.launch {
+            val prefs = app.prefs.value ?: return@launch
+            if (youtubeVideoId(q) != null) { state.value = SearchState(q); return@launch }
+            val sources = app.library.searchable(prefs)
+            state.value = SearchState(q, sources.associateWith { Answer() } + (Source.LOCAL to Answer()))
+            launch {
+                val hits = app.library.dao.local().first().filter { it.title.contains(q, true) || it.artist.contains(q, true) }
+                put(Source.LOCAL) { Answer(hits, loading = false, end = true) }
+            }
+            // Every source answers on its own: a slow or broken one never holds back the others.
+            sources.forEach { launch { fetch(it, q, 0) } }
+            if (prefs.youtubeKey.isNotEmpty() && Source.YOUTUBE.name !in prefs.disabled) launch {
+                attempt {
+                    youtubeVideos(
+                        app.library.http.json(
+                            "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10" +
+                                "&maxResults=15&q=${enc(q)}&key=${enc(prefs.youtubeKey)}",
+                        ),
+                    )
+                }.onSuccess { v -> state.update { it.copy(videos = v) } }.onFailure {
+                    app.messages.tryEmit(if (it is HttpError) "YouTube menolak API key (kode ${it.code})" else it.userMessage())
+                }
+            }
+        }
+    }
+
+    fun more(filter: Source?) {
+        val now = state.value
+        now.answers.filter { (s, a) -> (filter == null || s == filter) && !a.loading && !a.end && a.error == null }.forEach { (s, a) ->
+            // Only a direct wish for more spends one of Openverse's few daily searches.
+            if (s == Source.OPENVERSE && filter == null) return@forEach
+            put(s) { a.copy(loading = true) }
+            viewModelScope.launch { fetch(s, now.query, a.page + 1) }
+        }
+    }
+
+    fun retry(source: Source) {
+        put(source) { Answer() }
+        viewModelScope.launch { fetch(source, state.value.query, 0) }
+    }
+
+    private suspend fun fetch(source: Source, query: String, page: Int) {
+        val result = attempt { app.library.search(source, query, page) }
+        if (state.value.query != query) return
+        put(source) { old ->
+            result.fold(
+                { f ->
+                    val all = (old.tracks + f.tracks).distinctBy { it.key }
+                    Answer(all, if (page == 0) f else old.first, page, loading = false, end = f.tracks.isEmpty() || all.size == old.tracks.size)
+                },
+                { old.copy(loading = false, error = it.userMessage()) },
+            )
+        }
+    }
+
+    private fun put(source: Source, change: (Answer) -> Answer) =
+        state.update { it.copy(answers = it.answers + (source to change(it.answers[source] ?: Answer()))) }
+}
+
+@Composable
+fun SearchScreen() {
+    val app = LocalContext.current.app
+    val vm = viewModel { SearchVm(app) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val prefs by app.prefs.collectAsStateWithLifecycle()
+    val actions = LocalActions.current
+    val focus = LocalFocusManager.current
+    var text by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf<Source?>(null) }
+    fun submit(value: String) { text = value; focus.clearFocus(); vm.search(value) }
+
+    val shown = state.answers.filterKeys { filter == null || it == filter }
+    val tracks = mergeResults(shown.values.map { it.tracks })
+    val loading = shown.values.any { it.loading }
+    val pasted = youtubeVideoId(state.query)
+
+    Column(Modifier.fillMaxSize().padding(sideInsets())) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
+            item(key = "field") {
+                ScreenTitle("Cari")
+                OutlinedTextField(
+                    text, { text = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), singleLine = true, shape = CardShape,
+                    label = { Text("Lagu, artis, album, atau tautan YouTube") },
+                    leadingIcon = { Glyph(R.drawable.ic_search, null) },
+                    trailingIcon = { if (text.isNotEmpty()) Tap(R.drawable.ic_close, "Hapus teks") { text = "" } },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { submit(text) },
+                )
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { FilterChip(filter == null, { filter = null }, { Text("Semua") }) }
+                    items(Source.entries.filter { it.name !in prefs?.disabled.orEmpty() }) { s ->
+                        FilterChip(filter == s, { filter = if (filter == s) null else s }, { Text(s.label) })
+                    }
+                }
+            }
+            if (state.query.isEmpty() && filter != Source.YOUTUBE) item(key = "start") {
+                SectionTitle("Mulai dari sini")
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("gamelan", "akustik indonesia", "lofi", "piano", "folk", "jazz", "chopin")) { q -> AssistChip({ submit(q) }, { Text(q) }) }
+                }
+            }
+            if (pasted != null) item(key = "pasted") {
+                Notice(R.drawable.ic_play_arrow_fill, "Video YouTube", "Diputar dengan pemutar resmi YouTube. Berhenti saat aplikasi ditutup, sesuai aturan YouTube.", "Putar") {
+                    actions.go("youtube?id=$pasted")
+                }
+            }
+            if (filter == Source.YOUTUBE && pasted == null && prefs?.youtubeKey.isNullOrEmpty()) item(key = "youtube") {
+                Notice(
+                    R.drawable.ic_play_arrow_fill, "Tempel tautan YouTube",
+                    "Tempel tautan video di kolom cari untuk memutarnya. Untuk mencari langsung dari sini, isi API key YouTube milikmu di Pengaturan.",
+                    "Buka Pengaturan",
+                ) { actions.go("settings") }
+            }
+            if (filter == null || filter == Source.YOUTUBE) items(if (filter == null) state.videos.take(3) else state.videos, { "v" + it.id }) { v ->
+                TrackRow(
+                    Track("YOUTUBE:${v.id}", Source.YOUTUBE, v.title, v.channel, "", artwork = v.artwork), trailing = {},
+                ) { actions.go("youtube?id=${v.id}") }
+            }
+            shown.forEach { (source, answer) ->
+                if (answer.error != null) item(key = "e$source") {
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Text("${source.label}: ${answer.error}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        TextButton({ vm.retry(source) }) { Text("Coba lagi") }
+                    }
+                }
+            }
+            val artists = shown.values.flatMap { it.first.artists }
+            if (artists.isNotEmpty()) item(key = "artists") {
+                SectionTitle("Artis")
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(artists, { it.id }) { CoverCard(it.name, "", it.artwork, it.id, 96.dp, round = true) { actions.artist(it) } }
+                }
+            }
+            val albums = shown.values.flatMap { it.first.albums }
+            if (albums.isNotEmpty()) item(key = "albums") {
+                SectionTitle("Album dan playlist")
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(albums, { "${it.source}${it.id}" }) { CoverCard(it.title, "${it.subtitle} · ${it.source.label}", it.artwork, it.id, 132.dp) { actions.album(it) } }
+                }
+            }
+            if (tracks.isNotEmpty()) item(key = "songs") { SectionTitle("Lagu") }
+            itemsIndexed(tracks, { _, t -> t.key }) { i, t -> TrackRow(t) { actions.link.play(tracks, i) } }
+            if (loading) item(key = "loading") { LoadingRows(if (tracks.isEmpty()) 6 else 2) }
+            else if (tracks.isNotEmpty()) item(key = "more") { LaunchedEffect(tracks.size, filter) { vm.more(filter) } }
+            else if (shown.isNotEmpty() && albums.isEmpty() && artists.isEmpty() && shown.values.all { it.error == null }) item(key = "none") {
+                Notice(R.drawable.ic_search, "Tidak ada hasil untuk \"${state.query}\"", "Coba kata lain. Lagu label besar memang tidak ada di sumber musik bebas.")
+            }
+        }
+    }
+}

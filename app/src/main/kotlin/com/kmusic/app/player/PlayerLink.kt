@@ -1,0 +1,80 @@
+package com.kmusic.app.player
+
+import android.content.ComponentName
+import android.content.Context
+import androidx.core.content.ContextCompat
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.kmusic.app.data.Track
+import kotlin.random.Random
+
+/** The screens' connection to [PlaybackService]. Open only while the app is on display. */
+class PlayerLink(private val context: Context) {
+    private val watcher = PlayerWatcher()
+    val state = watcher.state
+    private var pending: ListenableFuture<MediaController>? = null
+    private var controller: MediaController? = null
+
+    fun connect() {
+        if (pending != null) return
+        val future = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).buildAsync()
+        pending = future
+        future.addListener({
+            if (!future.isCancelled) runCatching { future.get() }.getOrNull()?.let {
+                controller = it
+                watcher.attach(it)
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    fun disconnect() {
+        pending?.let(MediaController::releaseFuture)
+        pending = null
+        controller = null
+    }
+
+    val position: Long get() = controller?.currentPosition ?: 0
+
+    private inline fun use(block: MediaController.() -> Unit) { controller?.block() }
+
+    fun play(tracks: List<Track>, index: Int = 0) = use {
+        if (tracks.isEmpty()) return
+        setMediaItems(tracks.map { it.toMediaItem() }, index, 0)
+        prepare()
+        play()
+    }
+
+    fun shuffle(tracks: List<Track>) = use {
+        if (tracks.isEmpty()) return
+        play(tracks, Random.nextInt(tracks.size))
+        shuffleModeEnabled = true
+    }
+
+    fun playNext(track: Track) = insert(track, next = true)
+    fun enqueue(track: Track) = insert(track, next = false)
+
+    private fun insert(track: Track, next: Boolean) = use {
+        if (mediaItemCount == 0) return play(listOf(track))
+        addMediaItem(if (next) currentMediaItemIndex + 1 else mediaItemCount, track.toMediaItem())
+    }
+
+    fun toggle() = use { toggle() }
+    fun pause() = use { pause() }
+    fun next() = use { seekToNext(); if (playbackState == Player.STATE_IDLE) prepare() }
+    fun previous() = use { seekToPrevious(); if (playbackState == Player.STATE_IDLE) prepare() }
+    fun seek(ms: Long) = use { seekTo(ms) }
+    fun jump(index: Int) = use { seekToDefaultPosition(index); if (playbackState == Player.STATE_IDLE) prepare(); play() }
+    fun move(from: Int, to: Int) = use { if (to in 0 until mediaItemCount) moveMediaItem(from, to) }
+    fun remove(index: Int) = use { removeMediaItem(index) }
+    fun clear() = use { clearMediaItems() }
+    fun toggleShuffle() = use { shuffleModeEnabled = !shuffleModeEnabled }
+    fun cycleRepeat() = use {
+        repeatMode = when (repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+    }
+}

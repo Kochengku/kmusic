@@ -1,0 +1,118 @@
+package com.kmusic.app.data
+
+import android.content.Context
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.OpenableColumns
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** The one place the screens and the player ask for music. */
+class Library(private val context: Context, val http: Http, val dao: MusicDao, private val settings: Settings) {
+    val audius = Audius(http)
+    val archive = Archive(http)
+    val jamendo = Jamendo(http) { settings.flow.first().jamendoId }
+    private val sources: Map<Source, MusicSource> = mapOf(
+        Source.AUDIUS to audius, Source.ARCHIVE to archive, Source.COMMONS to Commons(http),
+        Source.JAMENDO to jamendo, Source.OPENVERSE to Openverse(http),
+    )
+
+    /** Sources a search goes to. Jamendo joins once the user has entered a Client ID. */
+    fun searchable(prefs: Prefs): List<Source> = sources.keys.filter {
+        it.name !in prefs.disabled && (it != Source.JAMENDO || prefs.jamendoId.isNotEmpty())
+    }
+
+    suspend fun search(source: Source, query: String, page: Int): Found = sources.getValue(source).search(query, page)
+    suspend fun albumTracks(source: Source, id: String): List<Track> = sources[source]?.albumTracks(id).orEmpty()
+    suspend fun artist(source: Source, id: String, name: String): Found =
+        sources[source]?.let { if (id.isEmpty()) it.search(name, 0) else it.artist(id, name) } ?: Found()
+
+    suspend fun lyrics(track: Track): String =
+        if (track.source == Source.JAMENDO) jamendo.lyrics(track.key.substringAfter(':')) else ""
+
+    /** The same song from another source, for when the current one stops working. */
+    suspend fun findAlternative(track: Track): Track? = coroutineScope {
+        if (track.source == Source.LOCAL) return@coroutineScope null
+        // Openverse is left out: its few daily searches belong to the user.
+        val others = searchable(settings.flow.first()) - track.source - Source.OPENVERSE
+        others.map { source ->
+            async {
+                withTimeoutOrNull(10_000) {
+                    attempt { search(source, "${track.title} ${track.artist}", 0).tracks }.getOrNull()
+                }.orEmpty()
+            }
+        }.awaitAll().flatten().firstOrNull { it.matchKey() == track.matchKey() }
+    }
+
+    suspend fun toggleLike(track: Track, liked: Boolean) {
+        if (liked) dao.unlike(track.key) else {
+            dao.save(track)
+            dao.like(Like(track.key, System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun addToPlaylist(id: Long, tracks: List<Track>) {
+        dao.save(tracks)
+        val now = System.currentTimeMillis()
+        tracks.forEachIndexed { i, t -> dao.addToPlaylist(PlaylistTrack(id, t.key, now + i)) }
+    }
+
+    /** Files come from the system picker, so no storage permission is needed. Returns how many were read. */
+    suspend fun importFiles(uris: List<Uri>): Int = withContext(Dispatchers.IO) {
+        val tracks = uris.mapNotNull { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty().substringBeforeLast('.')
+                val meta = MediaMetadataRetriever()
+                try {
+                    meta.setDataSource(context, uri)
+                    fun read(key: Int) = meta.extractMetadata(key)?.trim().orEmpty()
+                    Track(
+                        key = "LOCAL:$uri", source = Source.LOCAL, streamUrl = uri.toString(),
+                        title = read(MediaMetadataRetriever.METADATA_KEY_TITLE).ifEmpty { fileName.ifEmpty { "Tanpa judul" } },
+                        artist = read(MediaMetadataRetriever.METADATA_KEY_ARTIST).ifEmpty { "Artis tidak diketahui" },
+                        album = read(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                        durationMs = read(MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull() ?: 0,
+                        license = "File milikmu",
+                    )
+                } finally {
+                    meta.release()
+                }
+            }.getOrNull()
+        }
+        dao.save(tracks)
+        tracks.size
+    }
+
+    suspend fun removeLocal(track: Track) {
+        runCatching {
+            context.contentResolver.releasePersistableUriPermission(Uri.parse(track.streamUrl), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        dao.unlike(track.key)
+        dao.deleteTrack(track.key)
+    }
+}
+
+/** runCatching that does not swallow coroutine cancellation. */
+inline fun <T> attempt(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}
+
+fun Throwable.userMessage(): String = when (this) {
+    is HttpError -> "Sumber sedang bermasalah (kode $code)"
+    is java.net.UnknownHostException, is java.net.ConnectException -> "Tidak ada koneksi internet"
+    is java.io.InterruptedIOException -> "Koneksi terlalu lambat"
+    else -> message ?: "Gagal memuat"
+}
