@@ -113,7 +113,7 @@ inline fun <T> attempt(block: () -> T): Result<T> = try {
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
-    Log.w("Kmusic", "$e ${(e as? HttpError)?.body?.take(200).orEmpty()}")
+    Log.w("Kmusic", "$e ${(e as? HttpError)?.body?.replace(Regex("(?s)<style.*?</style>|<[^>]*>|\\s+"), " ")?.take(600).orEmpty()}")
     Result.failure(e)
 }
 
