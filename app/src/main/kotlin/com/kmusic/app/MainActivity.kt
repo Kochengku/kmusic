@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,7 +29,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -164,6 +167,8 @@ private fun Shell(link: PlayerLink, prefs: Prefs, open: Boolean, setOpen: (Boole
             Box(Modifier.fillMaxSize().glassSource(glass).background(MaterialTheme.colorScheme.background).imePadding()) {
                 Screens(nav, player, prefs.calm)
             }
+            // Keeps the clock and battery readable while content scrolls below them.
+            Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f)))
             if (!watching) Dock(nav, player, link, { setOpen(true) }, Modifier.align(Alignment.BottomCenter).onSizeChanged { dock = it.height })
             AnimatedVisibility(
                 open && player.track != null,
