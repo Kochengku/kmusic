@@ -517,7 +517,8 @@ class StudioRenderer(
         fill.reset(Color.BLACK)
         fill.shader = LinearGradient(0f, area.top, 0f, area.bottom, Color.argb(95, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         fill.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-        drawRect(area, fill)
+        // On a tilted frame the layer is larger than the area, so the fade has to cover all of it.
+        drawPaint(fill)
         fill.xfermode = null
         restoreToCount(layer)
     }

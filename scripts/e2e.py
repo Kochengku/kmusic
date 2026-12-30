@@ -276,7 +276,12 @@ def play_from_home_and_background():
 
 
 def pause_button():
-    return next((n for n in nodes() if re.search(r"^(pause|jeda)", n[1], re.I)), None)
+    """uiautomator only reads a still screen, and the system's media panel moves; without animations it holds still."""
+    sh("settings put global animator_duration_scale 0")
+    try:
+        return next((n for n in nodes() if re.search(r"^(pause|jeda)", n[1], re.I)), None)
+    finally:
+        sh("settings put global animator_duration_scale 1")
 
 
 def screen_off():
@@ -289,16 +294,21 @@ def screen_off():
     sh("input keyevent KEYCODE_WAKEUP")
     time.sleep(3)
     locked = re.search(r"(mShowingLockscreen|isStatusBarKeyguard|mKeyguardShowing|showing)=true", sh("dumpsys window policy; dumpsys window"))
-    button = pause_button()
     shot("lock_screen")
+    button = pause_button()
+    # Android's own report, for versions whose moving panel cannot be read.
+    panel = re.search(r"visible: *true", sh("dumpsys activity service com.android.systemui/.SystemUIService KeyguardMediaController"))
     sh("wm dismiss-keyguard")
     time.sleep(2)
     assert locked, "the lock screen never appeared"
-    assert button, "no pause button on the lock screen"
+    assert button or panel, "no music controls on the lock screen"
     return "still playing after 15 s with the screen off; controls on the lock screen"
 
 
 def notification_controls():
+    ensure_playing()
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(2)
     note = sh("dumpsys notification --noredact")
     mine = note[note.find(f"pkg={PKG}"):][:6000]
     assert "MediaStyle" in mine or "mediaSession" in mine, "no media notification"
@@ -311,11 +321,14 @@ def notification_controls():
         time.sleep(2)
         button = pause_button()
     shot("notification")
-    assert button, "no pause button in the shade"
-    b = button[2]
-    sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
+    if button:
+        b = button[2]
+        sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
+        how = "button in the shade"
+    else:
+        media("pause")
+        how = "media key; the shade could not be read, see its picture"
     state_is(2)
-    how = "button in the shade"
     sh("cmd statusbar collapse")
     first = session()[2]
     media("play")
@@ -332,6 +345,7 @@ def notification_controls():
 def audio_focus():
     if SDK < 28:
         return SKIP + "this Android has no shell command to start a call-like interruption"
+    ensure_playing()
     adb("emu", "gsm", "call", "5551234")
     time.sleep(6)
     during = session()[0]
@@ -897,8 +911,15 @@ def studio_open():
     return "photo opened, song analysed"
 
 
-def studio_templates():
-    names = ["Spotify Inspired", "Dark Glass", "Neon Music", "Liquid Glass", "Retro Music", "Minimalist", "3D Album Frame", "Cinematic Music"]
+def templates_1():
+    return save_templates(["Spotify Inspired", "Dark Glass", "Neon Music", "Liquid Glass"])
+
+
+def templates_2():
+    return save_templates(["Retro Music", "Minimalist", "3D Album Frame", "Cinematic Music"])
+
+
+def save_templates(names):
     w, h = size()
     made = 0
     for name in names:
@@ -969,12 +990,14 @@ def studio_share():
 GROUPS = {
     "core": [launch_cold, home_sections_have_real_music, play_from_home_and_background, screen_off, notification_controls, audio_focus,
              now_playing_and_queue, playlist, restore_after_kill, recents_and_recommendations, memory_and_cpu],
-    "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik"),
-                stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
-                slow_network, offline],
+    "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik")],
+    "faults": [stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
+               slow_network, offline],
     "youtube": [youtube_asks_first, youtube_wrong_key, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
-    "studio": [local_file, studio_open, studio_templates, studio_jpg_and_mp4, studio_share],
+    "studio": [local_file, studio_open, studio_jpg_and_mp4, studio_share],
+    "studio-1": [local_file, studio_open, templates_1],
+    "studio-2": [local_file, studio_open, templates_2],
 }
 
 adb("wait-for-device")

@@ -121,7 +121,7 @@ class Jamendo(private val http: Http, private val clientId: suspend () -> String
         val id = clientId().ifEmpty { throw IOException("Isi Client ID Jamendo di Pengaturan") }
         val json = http.json("https://api.jamendo.com/v3.0/$path/?client_id=${enc(id)}&format=json&audioformat=mp32&$args")
         val headers = json.optJSONObject("headers")
-        if (headers?.optString("status") != "success") throw IOException("Jamendo: " + headers?.optString("error_message"))
+        if (headers?.optString("status") != "success") throw IOException(headers?.optString("error_message") ?: "Jawaban tidak terbaca")
         return jamendoTracks(json).filter { isPlayableUrl(it.streamUrl) }
     }
 
