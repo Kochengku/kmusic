@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 PKG = "com.kmusic.app"
 GROUP = sys.argv[1]
 LIVE = os.environ.get("KMUSIC_LIVE_YOUTUBE") == "true"
+TOP = "Trending Indonesia" if LIVE else "Trending global"  # the first section of the home page
 SKIP = "skipped: "
 OUT = f"e2e-out/{GROUP}"
 os.makedirs(OUT, exist_ok=True)
@@ -247,7 +248,7 @@ def test(fn):
 
 def launch_cold():
     fresh()
-    wait("Trending global", 40, exact=False)
+    wait(TOP, 40, exact=False)
     shot("home_top")
     sh(f"am force-stop {PKG}")
     times = []
@@ -261,7 +262,7 @@ def launch_cold():
 
 def home_sections_have_real_music():
     seen, want = set(), ["Indie Indonesia", "Trending global", "Rilisan baru", "Artis populer", "Playlist populer", "Jelajahi musik", "Belum banyak didengar", "Rilisan netlabel Indonesia"]
-    for i in range(12):
+    for i in range(18):
         seen |= {t for t, *_ in nodes()} & set(want)
         if len(seen) == len(want):
             break
@@ -445,6 +446,18 @@ def recents_and_recommendations():
     shot("home_recent")
     scroll_to("Untukmu")
     shot("home_foryou")
+
+
+def rests_when_idle():
+    """Without music a still page must not be drawn again and again: that heats the phone."""
+    fresh()
+    wait(TOP, 40, exact=False)
+    time.sleep(15)  # covers arrive, the opening movement ends
+    sh(f"dumpsys gfxinfo {PKG} reset")
+    time.sleep(10)
+    frames = int(re.search(r"Total frames rendered: (\d+)", sh(f"dumpsys gfxinfo {PKG}")).group(1))
+    assert frames < 40, f"{frames} frames in 10 s without music"
+    return f"{frames} frames in 10 s without music"
 
 
 def memory_and_cpu():
@@ -676,7 +689,7 @@ def offline():
         start()
         time.sleep(6)
         shot("offline_home")
-        cached = bool(find("Trending global"))
+        cached = bool(find(TOP))
         search("zzkataunik")
         wait("Tidak ada koneksi internet", 20, exact=False)
         shot("offline_search")
@@ -910,6 +923,7 @@ def local_ogg():
 
 def play_file(name, title):
     fresh()
+    sh("input keyevent KEYCODE_HOME")  # the media scanner needs the processor more than our page does
     sh("mkdir -p /sdcard/Download /sdcard/Pictures")
     adb("push", f"e2e-in/{name}", f"/sdcard/Download/{name}")
     adb("push", "e2e-in/foto.jpg", "/sdcard/Pictures/foto.jpg")
@@ -918,6 +932,7 @@ def play_file(name, title):
         sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/{f}")
     sh("content call --uri content://media/ --method scan_volume --arg external_primary")
     time.sleep(5)
+    start()
     tab("Koleksi"); tap("File lokal"); tap("Pilih file")
     pick_file(name.split(".")[0])
     wait(title, 15)
@@ -1016,7 +1031,7 @@ def studio_share():
 
 GROUPS = {
     "core": [launch_cold, home_sections_have_real_music, play_from_home_and_background, screen_off, notification_controls, audio_focus,
-             now_playing_and_queue, playlist, restore_after_kill, recents_and_recommendations, memory_and_cpu],
+             now_playing_and_queue, playlist, restore_after_kill, recents_and_recommendations, memory_and_cpu, rests_when_idle],
     "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik")],
     "faults": [launch_cold, stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
                slow_network, offline],

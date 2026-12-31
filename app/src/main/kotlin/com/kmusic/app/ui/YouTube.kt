@@ -289,10 +289,10 @@ fun YouTubeScreen(onBack: () -> Unit) {
     }
 }
 
-/** Codes of YouTube's player: 2 and 5 are faults, 100 is gone, 101 and 150 are forbidden outside YouTube, 153 means it does not know the app. */
+/** Codes of YouTube's player: 2 and 5 are faults, 100 is gone, 101 and 150 are refused outside YouTube (by the owner, or because YouTube wants a sign-in), 153 means it does not know the app. */
 private fun playerError(code: Int) = when (code) {
     100 -> "Video ini sudah dihapus atau dibuat privat"
-    101, 150 -> "Pemilik video ini hanya mengizinkan pemutaran di YouTube"
+    101, 150 -> "YouTube menolak memutar video ini di luar aplikasinya"
     else -> "YouTube gagal memutar video ini (kode $code)"
 }
 
@@ -330,7 +330,7 @@ fun WatchScreen(id: String, playlist: Boolean, title: String, onBack: () -> Unit
     val onError: (Int) -> Unit = {
         android.util.Log.w("Kmusic", "YouTube player error $it for ${now.id}")
         // A song that may not play here does not stop the music: the next one takes over.
-        if (it in setOf(100, 101, 150) && index < queue.lastIndex && skipped < 5) {
+        if (it in setOf(100, 101, 150) && index < queue.lastIndex && skipped < 3) {
             skipped++
             app.messages.tryEmit("${playerError(it)}. Memutar berikutnya")
             to(index + 1)
@@ -360,6 +360,10 @@ fun WatchScreen(id: String, playlist: Boolean, title: String, onBack: () -> Unit
                             Modifier.padding(top = 16.dp).fillMaxWidth().clip(CardShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
                         ) {
                             Text(playerError(error), style = MaterialTheme.typography.titleSmall)
+                            if (error == 101 || error == 150) Text(
+                                "Pemiliknya melarang, atau YouTube meminta kamu masuk. Video ini tetap bisa ditonton lewat Buka di YouTube.",
+                                Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             Row {
                                 TextButton({ actions.go("search"); app.ask.value = now.title }) { Text("Cari versi lain") }
                                 TextButton({ error = 0; remote.reload() }) { Text("Coba lagi") }

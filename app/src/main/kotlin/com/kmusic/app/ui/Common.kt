@@ -1,5 +1,6 @@
 package com.kmusic.app.ui
 
+import androidx.compose.foundation.layout.safeDrawing
 import coil3.request.CachePolicy
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
@@ -116,7 +117,7 @@ fun screenPadding(): PaddingValues {
 
 @Composable
 fun sideInsets(): PaddingValues {
-    val insets = WindowInsets.displayCutout.asPaddingValues()
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
     val direction = LocalLayoutDirection.current
     return PaddingValues(start = insets.calculateLeftPadding(direction), end = insets.calculateRightPadding(direction))
 }

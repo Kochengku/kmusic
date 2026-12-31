@@ -1,5 +1,11 @@
 package com.kmusic.app.ui
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.unit.Density
+import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -186,6 +192,10 @@ fun HomeScreen() {
     val youtube = Source.YOUTUBE.name !in app.prefs.collectAsStateWithLifecycle().value?.disabled.orEmpty()
     val list = rememberLazyListState()
     val playing = LocalIsPlaying.current
+    // Without music the light moves only just after the page opens; drawing for nobody drains the battery.
+    var arrived by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { delay(5_000); arrived = false }
+    val top by remember { derivedStateOf { list.firstVisibleItemIndex == 0 } }
     val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val art = recent.firstOrNull()?.artwork.orEmpty()
     val cover = coverColor(art)
@@ -197,7 +207,7 @@ fun HomeScreen() {
             Modifier.fillMaxWidth().height(440.dp).graphicsLayer {
                 translationY = if (list.firstVisibleItemIndex == 0) -list.firstVisibleItemScrollOffset * 0.6f else -size.height
             },
-            if (light) 0.55f else 0.85f, running = playing || !list.canScrollBackward,
+            if (light) 0.55f else 0.85f, running = top && (playing || arrived),
         )
         LazyColumn(Modifier.fillMaxSize().padding(sideInsets()), list, contentPadding = screenPadding()) {
             item(key = "top") {
@@ -210,7 +220,7 @@ fun HomeScreen() {
                 }
                 val source = remember { MutableInteractionSource() }
                 Row(
-                    Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp).fillMaxWidth().press(source, 0.97f).height(56.dp).clip(CircleShape)
+                    Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp).fillMaxWidth().press(source, 0.97f).heightIn(min = 56.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f))
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                         .clickable(source, LocalIndication.current, onClickLabel = "Buka pencarian") { actions.go("search") }.padding(horizontal = 20.dp),
@@ -218,11 +228,10 @@ fun HomeScreen() {
                 ) {
                     Glyph(R.drawable.ic_search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(12.dp))
-                    Text("Cari lagu, artis, atau album", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    Text("Cari lagu, artis, atau album", maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                 }
             }
-            val top = state.charts["ID"]
-            if (top != null) item(key = "chart") { Chart(top) }
+            state.charts["ID"]?.let { item(key = "chart") { Chart(it) } }
             if (recent.isNotEmpty()) item(key = "recent") {
                 SectionTitle("Baru diputar")
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -284,13 +293,18 @@ fun HomeScreen() {
     }
 }
 
+/** As wide as a phone held upright, also when it lies on its side. */
+private val CardPage = object : PageSize {
+    override fun Density.calculateMainAxisPageSize(availableSpace: Int, pageSpacing: Int) = minOf(availableSpace, 400.dp.roundToPx())
+}
+
 /** The chart as large cards; the ones beside the middle step back. */
 @Composable
 private fun Chart(list: List<Video>) {
     val watch = rememberWatch()
     val pager = rememberPagerState { minOf(list.size, 10) }
     SectionTitle("Trending Indonesia", "Musik yang paling ramai di YouTube hari ini") { YouTubeMark(Modifier.padding(end = 12.dp)) }
-    HorizontalPager(pager, contentPadding = PaddingValues(start = 16.dp, end = 48.dp), pageSpacing = 4.dp, key = { list[it].id }) { page ->
+    HorizontalPager(pager, contentPadding = PaddingValues(start = 16.dp, end = 48.dp), pageSize = CardPage, pageSpacing = 4.dp, key = { list[it].id }) { page ->
         val video = list[page]
         VideoCard(
             video,
@@ -392,7 +406,7 @@ private fun RecentTile(track: Track, modifier: Modifier, onClick: () -> Unit) {
 @Composable
 private fun StudioCard(onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val time by rememberClock()
+    val time by rememberClock(LocalIsPlaying.current)
     Row(
         Modifier.padding(start = 20.dp, end = 20.dp, top = 32.dp).fillMaxWidth().press(source, 0.97f).heightIn(min = 128.dp).height(IntrinsicSize.Min).clip(CardShape)
             .background(Brush.linearGradient(listOf(Color(0xFF8E1562), Color(0xFFB9203B)))).clickable(source, LocalIndication.current, onClick = onClick),

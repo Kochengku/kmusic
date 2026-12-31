@@ -75,12 +75,12 @@ fun rememberClock(running: Boolean = true): State<Float> {
     LaunchedEffect(running, calm) {
         if (!running || calm) return@LaunchedEffect
         var last = withFrameNanos { it }
-        while (true) withFrameNanos {
-            val step = it - last
-            if (step >= 30_000_000L) {
-                time.floatValue += minOf(step / 1e9f, 0.1f)
-                last = it
-            }
+        while (true) {
+            // Sleeping between the frames lets the screen rest; asking for every frame would keep it at full speed.
+            delay(25)
+            val now = withFrameNanos { it }
+            time.floatValue += minOf((now - last) / 1e9f, 0.1f)
+            last = now
         }
     }
     return time
