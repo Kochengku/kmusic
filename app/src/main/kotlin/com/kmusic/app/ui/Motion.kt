@@ -23,13 +23,11 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -221,39 +219,39 @@ fun Heart(liked: Boolean, idle: Color, onClick: () -> Unit) {
 }
 
 /** The part already played is a wave that runs while the music does and lies flat when it pauses. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WaveSlider(value: Float, playing: Boolean, onChange: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
     val time by rememberClock(playing)
     val calm = LocalCalm.current
     val height by animateFloatAsState(if (playing && !calm) 1f else 0f, spring(0.7f, 120f), label = "wave")
     val path = remember { Path() }
+    val none = Color.Transparent
     Slider(
-        value = value, onValueChange = onChange, modifier = modifier.semantics { contentDescription = "Posisi lagu" }, onValueChangeFinished = onDone,
-        thumb = {
-            Canvas(Modifier.size(20.dp)) { drawCircle(Color.White, size.minDimension * 0.42f) }
-        },
-        track = { state ->
-            Canvas(Modifier.fillMaxWidth().height(24.dp)) {
-                val y = size.height / 2
-                val line = 4.dp.toPx()
-                val at = size.width * state.value.coerceIn(0f, 1f)
-                drawLine(Color.White.copy(alpha = 0.25f), Offset(at, y), Offset(size.width, y), line, StrokeCap.Round)
-                val lift = 5.dp.toPx() * height
-                val length = 34.dp.toPx()
-                path.rewind()
-                path.moveTo(0f, y)
-                var x = 0f
-                while (x < at) {
-                    // The wave calms down close to the thumb and at the start.
-                    val edge = minOf(1f, x / length, (at - x) / length)
-                    path.lineTo(x, y + sin(x / length * 2 * PI.toFloat() - time * 5f) * lift * edge)
-                    x += 3f
-                }
-                path.lineTo(at, y)
-                drawPath(path, Color.White, style = Stroke(line, cap = StrokeCap.Round))
+        value, onChange,
+        modifier.semantics { contentDescription = "Posisi lagu" }.drawBehind {
+            val y = size.height / 2
+            val line = 4.dp.toPx()
+            val gap = 8.dp.toPx()
+            val at = size.width * value.coerceIn(0f, 1f)
+            if (at + gap < size.width) drawLine(Color.White.copy(alpha = 0.25f), Offset(at + gap, y), Offset(size.width, y), line, StrokeCap.Round)
+            val end = at - gap
+            if (end <= 0f) return@drawBehind
+            val lift = 5.dp.toPx() * height
+            val length = 34.dp.toPx()
+            path.rewind()
+            path.moveTo(0f, y)
+            var x = 0f
+            while (x < end) {
+                // The wave calms down close to the thumb and at the start.
+                val edge = minOf(1f, x / length, (end - x) / length)
+                path.lineTo(x, y + sin(x / length * 2 * PI.toFloat() - time * 5f) * lift * edge)
+                x += 3f
             }
+            path.lineTo(end, y)
+            drawPath(path, Color.White, style = Stroke(line, cap = StrokeCap.Round))
         },
+        onValueChangeFinished = onDone,
+        colors = SliderDefaults.colors(Color.White, none, none, none, none),
     )
 }
 

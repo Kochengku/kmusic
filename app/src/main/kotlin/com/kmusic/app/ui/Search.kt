@@ -125,6 +125,7 @@ fun SearchScreen() {
     val state by vm.state.collectAsStateWithLifecycle()
     val prefs by app.prefs.collectAsStateWithLifecycle()
     val actions = LocalActions.current
+    val watch = rememberWatch()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var text by rememberSaveable { mutableStateOf("") }
@@ -173,7 +174,7 @@ fun SearchScreen() {
             }
             if (pasted != null) item(key = "pasted") {
                 Notice(R.drawable.ic_play_arrow_fill, pasted.title, "Diputar dengan pemutar resmi YouTube dan berhenti saat aplikasi ditutup.", "Putar") {
-                    actions.go(watchRoute(pasted))
+                    watch(listOf(pasted), pasted)
                 }
             }
             if (only && pasted == null) {
