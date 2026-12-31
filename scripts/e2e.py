@@ -216,6 +216,33 @@ def search(query):
         time.sleep(1)
 
 
+def lyrics_by_tapping():
+    ensure_playing()
+    title = next(n for n in nodes() if n[1] == "Berikutnya")[2]
+    sh(f"input tap {title[0] - 400} {(title[1] + title[3]) // 2}")
+    wait("Tutup pemutar")
+    w, h = size()
+    for _ in range(6):
+        if find("Tambah lirik"):
+            break
+        sh(f"input swipe {w // 2} {int(h * 0.86)} {w // 2} {int(h * 0.55)} 400")
+        time.sleep(1)
+    tap("Tambah lirik")
+    wait("Tempel lirik di sini")
+    type_lines("Tempel lirik di sini", "Baris satu", "Baris dua")
+    if not find("Simpan"):
+        sh("input keyevent KEYCODE_BACK")
+    tap("Simpan")
+    wait("Cocokkan waktu", 10); tap("Cocokkan waktu")
+    wait("Baris ini mulai"); time.sleep(2)
+    tap("Baris ini mulai"); time.sleep(2); tap("Baris ini mulai")
+    time.sleep(2)
+    assert not find("Cocokkan waktu") and find("Baris dua"), "the tapped times were not saved"
+    shot("lyrics")
+    sh("input keyevent KEYCODE_BACK")
+    return "two lines timed by tapping"
+
+
 def test(fn):
     begin = time.time()
     adb("logcat", "-b", "crash", "-b", "events", "-c")
@@ -493,7 +520,7 @@ def chip(label):
                 sh(f"input tap {(n[2][0] + n[2][2]) // 2} {(n[2][1] + n[2][3]) // 2}")
                 time.sleep(1.5)
                 return
-            row = next((m for m in nodes() if m[0] in ("Audius", "Internet Archive", "Wikimedia Commons", "Openverse", "Jamendo", "YouTube")), None)
+            row = next((m for m in nodes() if m[0] in ("Audius", "Internet Archive", "Wikimedia Commons", "Openverse", "Jamendo", "Lagu populer")), None)
             assert row, "the filters are not on screen"
             y = (row[2][1] + row[2][3]) // 2
             a, b = (0.8, 0.3) if direction > 0 else (0.3, 0.8)
@@ -581,10 +608,14 @@ def jamendo_bad_key_is_explained():
     sh(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}; input text salah123")
     tap("Simpan")
     search("piano")
+    time.sleep(8)
+    assert not find("Jamendo: ", exact=False), "one broken source shouts while others have songs"
+    chip("Jamendo")
     wait("Jamendo: ", 25, exact=False)
     said = find("Jamendo: ", exact=False)[0]
     shot("source_error")
-    scroll_to("Lagu")  # the songs of the other sources, below those of YouTube
+    chip("Semua")
+    scroll_to("Lagu")  # the songs of the other sources, below the popular ones
     return said
 
 
@@ -593,7 +624,7 @@ def area_shades():
     raw = adb("exec-out", "screencap", binary=True)
     w, h = int.from_bytes(raw[0:4], "little"), int.from_bytes(raw[4:8], "little")
     head = len(raw) - w * h * 4
-    top = find("Kembali")[2][3] + 20
+    top = find("Kecilkan pemutar")[2][3] + 20
     return len({raw[head + (y * w + x) * 4 + 1] for y in range(top, top + w * 9 // 16 - 40, 6) for x in range(20, w - 20, 6)})
 
 
@@ -601,14 +632,14 @@ def youtube_asks_first():
     fresh(welcome=True)
     time.sleep(3)
     shot("welcome")
-    assert find("Ketentuan") and find("Lanjut tanpa YouTube"), "the terms are not on the first page"
-    tap("Lanjut tanpa YouTube")
+    assert find("Ketentuan") and find("Lanjut tanpa lagu populer"), "the terms are not on the first page"
+    tap("Lanjut tanpa lagu populer")
     wait("Trending global", 40)  # sections that arrive later would push the card away
-    scroll_to("Musik di YouTube"); tap("Musik di YouTube")
+    scroll_to("Jelajahi lagu populer"); tap("Jelajahi lagu populer")
     wait("Setuju dan lanjutkan")
     shot("youtube_consent")
     tap("Setuju dan lanjutkan")
-    wait("Pencarian YouTube belum aktif" if not LIVE else "Trending Indonesia")
+    wait("Pencarian lagu populer belum aktif" if not LIVE else "Trending Indonesia")
     tap("Kembali")
     return "the first page asks; without a yes nothing is loaded from YouTube"
 
@@ -621,19 +652,20 @@ def youtube_live():
     wait("Trending Indonesia", 40)
     time.sleep(3)
     shot("youtube_home")
-    scroll_to("Musik di YouTube"); tap("Musik di YouTube")
-    wait("· YouTube", 30, exact=False)
+    scroll_to("Jelajahi lagu populer"); tap("Jelajahi lagu populer")
+    wait("Video ", 30, exact=False)
     time.sleep(3)
     shot("youtube_trending")
     tap("Kembali")
     for q in ("dewa 19", "coldplay"):
         search(q)
-        chip("YouTube")
-        wait("· YouTube", 30, exact=False)
-        time.sleep(3)
+        chip("Lagu populer")
+        time.sleep(9)
         shot("youtube_" + q.split()[0])
-        rows = [t for t, *_ in nodes() if t.endswith("· YouTube")]
-        assert any(re.match(r"\d+:\d\d", r) for r in rows), f"no durations: {rows}"
+        rows = [t for t, *_ in nodes() if re.fullmatch(r"(Lagu|Video) \d+:\d\d", t)]
+        assert any(r.startswith("Lagu") for r in rows), f"no cover-only songs: {rows}"
+        named = [t for t, *_ in nodes() if "youtube" in t.lower()]
+        assert not named, f"the name still shows: {named}"
         notes.append(f"{q}: {len(rows)} on screen")
         chip("Semua")
     return "; ".join(notes)
@@ -645,13 +677,13 @@ def youtube_foreground_only():
     time.sleep(1)
     if find("Setuju dan lanjutkan"):
         tap("Setuju dan lanjutkan")
-    wait("Buka di YouTube")
+    wait("Buka di sumbernya")
     time.sleep(12)
     shot("youtube")
     assert session()[0] != 3, "our own player kept going under the video"
     w, _ = size()
-    box = find("Buka di YouTube")[2]
-    middle = find("Kembali")[2][3] + w * 9 // 32
+    box = find("Buka di sumbernya")[2]
+    middle = find("Kecilkan pemutar")[2][3] + w * 9 // 32
     sh(f"input tap {w // 2} {middle}")
     time.sleep(10)
     shot("youtube_playing")
@@ -661,12 +693,30 @@ def youtube_foreground_only():
     reports = re.findall(r"YouTube player \w+ -?\d+", adb("logcat", "-d", "-s", "Kmusic"))[-6:]
     assert not [e for e in reports if e.endswith(" 153")], "YouTube does not know who is asking"
     assert shades > 8, f"the player area is blank ({shades} shades)"
+    # Small card: stays while moving through the app, and is the same player, not a new one.
+    loads = lambda: len(re.findall(r"YouTube page", adb("logcat", "-d", "-s", "Kmusic")))
+    before = loads()
+    tap("Kecilkan pemutar")
+    time.sleep(1)
+    for name in ("Koleksi", "Studio", "Beranda"):
+        tab(name)
+        assert find("Tutup pemutar"), f"the player is gone on {name}"
+    time.sleep(2)
+    shot("youtube_small")
+    assert before == loads() == 1, f"the player was loaded again: {before}, {loads()}"
+    x, y = find("Tutup pemutar")[2][0], find("Tutup pemutar")[2][3]
+    sh(f"input tap {x - 60} {y + 60}")
+    wait("Kecilkan pemutar")
     sh("input keyevent KEYCODE_HOME")
-    time.sleep(4)
-    assert not audible(), "the video kept playing in the background"
+    time.sleep(3)
+    sh("input keyevent KEYCODE_SLEEP")
+    time.sleep(3)
+    assert not audible(), "the video kept playing with the screen off"
+    sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
     start()
-    tap("Kembali")
-    return ("video sound started, stopped on leaving" if started else "player visible, no sound started; silent on leaving") + f"; on screen: {says}; player: {reports}"
+    tap("Kecilkan pemutar"); tap("Tutup pemutar")
+    assert not find("Tutup pemutar"), "the player did not close"
+    return ("video sound started, stopped with the screen" if started else "player visible, no sound started; silent with the screen off") + f"; on screen: {says}; player: {reports}"
 
 
 def slow_network():
@@ -967,19 +1017,51 @@ def studio_open():
     return "photo opened, song analysed"
 
 
+def type_lines(field, *lines):
+    tap(field)
+    time.sleep(1)
+    for i, line in enumerate(lines):
+        if i:
+            sh("input keyevent KEYCODE_ENTER")
+        sh(f"input text '{line.replace(' ', '%s')}'")
+    time.sleep(1)
+
+
+def studio_lyrics():
+    scroll_to("Lirik bagian ini")
+    type_lines("Lirik bagian ini", "Malam ini kita menyanyi", "Sampai pagi datang")
+    if "mInputShown=true" in sh("dumpsys input_method"):
+        sh("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    scroll_to("Karaoke"); tap("Karaoke")
+    scroll_to("Hitam putih"); tap("Hitam putih")
+    for _ in range(14):
+        if find("Pratinjau desain", exact=False):
+            break
+        swipe(-0.3)
+    time.sleep(1)
+    shot("studio_lyrics")
+    export("PNG")
+    for _ in range(6):
+        swipe(-0.3)
+    scroll_to("Asli"); tap("Asli")
+    adb("pull", sorted(saved_files("PNG"))[-1], f"{OUT}/lyrics.png", timeout=120)
+    return "typed lines are on the picture"
+
+
 def templates_1():
-    return save_templates(["Spotify Inspired", "Dark Glass", "Neon Music", "Liquid Glass"])
+    return save_templates(["Spotify Inspired", "Dark Glass", "Neon Music", "Liquid Glass", "Piringan Hitam"])
 
 
 def templates_2():
-    return save_templates(["Retro Music", "Minimalist", "3D Album Frame", "Cinematic Music"])
+    return save_templates(["Retro Music", "Minimalist", "3D Album Frame", "Cinematic Music", "Kartu Lirik"])
 
 
 def save_templates(names):
     w, h = size()
     made = 0
     for name in names:
-        for _ in range(8):
+        for _ in range(20):
             n = find("Bingkai")
             if n and n[2][3] < h * 0.72:
                 break
@@ -1045,13 +1127,13 @@ def studio_share():
 
 GROUPS = {
     "core": [launch_cold, home_sections_have_real_music, play_from_home_and_background, screen_off, notification_controls, audio_focus,
-             now_playing_and_queue, playlist, restore_after_kill, recents_and_recommendations, memory_and_cpu, rests_when_idle],
+             now_playing_and_queue, lyrics_by_tapping, playlist, restore_after_kill, recents_and_recommendations, memory_and_cpu, rests_when_idle],
     "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik")],
     "faults": [launch_cold, stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
                slow_network, offline, comes_back_online],
     "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
-    "studio": [local_ogg, local_file, studio_open, studio_jpg_and_mp4, studio_share],
+    "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_share],
     "studio-1": [local_file, studio_open, templates_1],
     "studio-2": [local_file, studio_open, templates_2],
 }

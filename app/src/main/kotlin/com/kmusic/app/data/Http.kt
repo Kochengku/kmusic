@@ -67,7 +67,7 @@ class Http(private val context: Context) {
         return try {
             runInterruptible(Dispatchers.IO) { read(youtube, request.newBuilder().cacheControl(CacheControl.FORCE_CACHE).build()) }
         } catch (_: HttpError) {
-            throw YouTubeError("Jatah pencarian YouTube hari ini habis. Kembali tersedia sekitar pukul 15.00 WIB", quota = true)
+            throw YouTubeError("Jatah pencarian lagu populer hari ini habis. Kembali tersedia sekitar pukul 15.00 WIB", quota = true)
         }
     }
 

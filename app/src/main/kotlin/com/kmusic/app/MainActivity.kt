@@ -1,5 +1,9 @@
 package com.kmusic.app
 
+import android.util.Rational
+import android.os.Build
+import android.content.pm.PackageManager
+import android.app.PictureInPictureParams
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -132,6 +136,8 @@ class MainActivity : ComponentActivity() {
             }
             // Someone who switched Android's own animations off gets a still Kmusic too.
             val still = remember { Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+            val playing = app.videos.playing
+            if (floats && Build.VERSION.SDK_INT >= 31) LaunchedEffect(playing) { setPictureInPictureParams(floating().setAutoEnterEnabled(playing).build()) }
             KmusicTheme(dark) {
                 CompositionLocalProvider(LocalCalm provides (prefs.calm || still), LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                     AnimatedContent(prefs.welcomed, Modifier.background(MaterialTheme.colorScheme.background), label = "welcome", transitionSpec = {
@@ -140,6 +146,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Leaving during a video shrinks Kmusic into Android's small window: YouTube may only play where people can see it. */
+    private val floats by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+    private fun floating() = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // From Android 12 on the system does this by itself.
+        if (floats && Build.VERSION.SDK_INT < 31 && app.videos.playing) runCatching { enterPictureInPictureMode(floating().build()) }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        app.videos.floating = isInPictureInPictureMode
     }
 
     override fun onStart() {
@@ -188,19 +209,23 @@ private fun Shell(link: PlayerLink, prefs: Prefs, open: Boolean, setOpen: (Boole
     }
     val glass = if (blurSupported() && !app.lowRam && !prefs.batterySaver) rememberGraphicsLayer() else null
     var dock by remember { mutableIntStateOf(0) }
-    // Nothing may cover YouTube's player, so the dock leaves while a video is open.
-    val watching = nav.currentBackStackEntryAsState().value?.destination?.route?.startsWith("watch") == true
-    val dockSpace = if (watching) 0.dp else with(LocalDensity.current) { dock.toDp() }
+    val videos = app.videos
+    val video = videos.now
+    // Nothing may cover YouTube's player, so the dock leaves while its page is open.
+    val watching = video != null && (videos.open || videos.floating)
+    val dockHeight = with(LocalDensity.current) { dock.toDp() }
+    val dockSpace = if (watching) 0.dp else if (video != null) dockHeight + MiniVideoSpace else dockHeight
+    LaunchedEffect(video != null) { if (video != null) setOpen(false) }
 
     CompositionLocalProvider(
         LocalActions provides actions, LocalGlass provides glass, LocalDockSpace provides dockSpace,
-        LocalPlayingKey provides player.track?.key, LocalIsPlaying provides player.playing,
+        LocalPlayingKey provides (if (video != null) "YOUTUBE:${video.id}" else player.track?.key), LocalIsPlaying provides (if (video != null) videos.playing else player.playing),
     ) {
         val calm = LocalCalm.current
-        val showing = open && player.track != null
+        val showing = open && player.track != null && video == null
         SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().glassSource(glass).background(MaterialTheme.colorScheme.background).imePadding()) {
-                Screens(nav, player, calm)
+                Screens(nav, player, link, calm)
             }
             // Keeps the clock and battery readable while content scrolls below them.
             Spacer(
@@ -213,7 +238,7 @@ private fun Shell(link: PlayerLink, prefs: Prefs, open: Boolean, setOpen: (Boole
             ) {
                 // The cover flies from the mini player to its place in the large one, and back.
                 val cover = if (calm) Modifier else Modifier.sharedElementWithCallerManagedVisibility(rememberSharedContentState("cover"), !showing)
-                Dock(nav, player, link, cover, { setOpen(true) }, Modifier.onSizeChanged { dock = it.height })
+                Dock(nav, if (video == null) player else PlayerState(), link, cover, { setOpen(true) }, Modifier.onSizeChanged { dock = it.height })
             }
             AnimatedVisibility(
                 showing,
@@ -224,6 +249,7 @@ private fun Shell(link: PlayerLink, prefs: Prefs, open: Boolean, setOpen: (Boole
                 NowPlaying(player, player.track?.key in likedKeys, cover, { setOpen(false) }) { adding = it }
             }
             BackHandler(showing) { setOpen(false) }
+            VideoHost(dockHeight, player.playing, likedKeys) { adding = it }
             SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = if (open) 24.dp else dockSpace))
         } }
         menu?.let { TrackMenu(it, it.key in likedKeys, { menu = null }) { t -> adding = t } }
@@ -234,7 +260,7 @@ private fun Shell(link: PlayerLink, prefs: Prefs, open: Boolean, setOpen: (Boole
 private fun NavBackStackEntry.arg(name: String) = arguments?.getString(name).orEmpty()
 
 @Composable
-private fun Screens(nav: NavHostController, player: PlayerState, calm: Boolean) {
+private fun Screens(nav: NavHostController, player: PlayerState, link: PlayerLink, calm: Boolean) {
     val library = LocalContext.current.app.library
     val back: () -> Unit = { nav.popBackStack() }
     val page = "source={source}&id={id}&title={title}&sub={sub}&art={art}"
@@ -257,7 +283,7 @@ private fun Screens(nav: NavHostController, player: PlayerState, calm: Boolean) 
         composable(Tab.HOME.route) { HomeScreen() }
         composable(Tab.SEARCH.route) { SearchScreen() }
         composable(Tab.LIBRARY.route) { LibraryScreen() }
-        composable(Tab.STUDIO.route) { StudioScreen(player.track) }
+        composable(Tab.STUDIO.route) { StudioScreen(player.track, link) }
         composable(Tab.SETTINGS.route) { SettingsScreen() }
         composable("album?$page", args) { e ->
             val source = Source.valueOf(e.arg("source"))
@@ -278,9 +304,6 @@ private fun Screens(nav: NavHostController, player: PlayerState, calm: Boolean) 
         }
         composable("playlist?id={id}", listOf(navArgument("id") { defaultValue = "0" })) { PlaylistScreen(it.arg("id").toLong(), back) }
         composable("youtube") { YouTubeScreen(back) }
-        composable("watch?id={id}&list={list}&title={title}", listOf("id", "list", "title").map { navArgument(it) { defaultValue = "" } }) {
-            WatchScreen(it.arg("id"), it.arg("list") == "true", it.arg("title"), back)
-        }
         composable("page?name={name}", listOf(navArgument("name") { defaultValue = "" })) { TextPage(it.arg("name"), back) }
     }
 }
@@ -400,9 +423,9 @@ private fun TrackMenu(track: Track, liked: Boolean, onClose: () -> Unit, onPlayl
             Choice(R.drawable.ic_queue_music, "Tambah ke antrean") { actions.link.enqueue(track); app.messages.tryEmit("Masuk ke antrean") }
             Choice(if (liked) R.drawable.ic_favorite_fill else R.drawable.ic_favorite, if (liked) "Batal suka" else "Suka") { app.scope.launch { app.library.toggleLike(track, liked) } }
             Choice(R.drawable.ic_playlist_add, "Tambah ke playlist") { onPlaylist(track) }
-            if (track.source != Source.LOCAL) Choice(R.drawable.ic_person, "Lihat artis") { actions.artist(Artist(track.source, track.artistId, track.artist, "")) }
+            if (track.source != Source.LOCAL && track.source != Source.YOUTUBE) Choice(R.drawable.ic_person, "Lihat artis") { actions.artist(Artist(track.source, track.artistId, track.artist, "")) }
             if (track.albumId.isNotEmpty()) Choice(R.drawable.ic_album, "Lihat album") { actions.album(Album(track.source, track.albumId, track.album, track.artist, track.artwork)) }
-            if (track.pageUrl.isNotEmpty()) Choice(R.drawable.ic_open_in_new, "Buka di ${track.source.label}") { browser.openUri(track.pageUrl) }
+            if (track.pageUrl.isNotEmpty()) Choice(R.drawable.ic_open_in_new, if (track.source == Source.YOUTUBE) "Buka di sumbernya" else "Buka di ${track.source.label}") { browser.openUri(track.pageUrl) }
             Spacer(Modifier.navigationBarsPadding().height(16.dp))
         }
     }

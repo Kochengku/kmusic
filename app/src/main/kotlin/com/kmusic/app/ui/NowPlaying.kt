@@ -1,5 +1,8 @@
 package com.kmusic.app.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import android.content.res.Configuration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -72,8 +75,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 
-private val Ink = Color(0xFF100D13)
-private val Quiet = Color(0xFFD5CBD5)
+internal val Ink = Color(0xFF100D13)
+internal val Quiet = Color(0xFFD5CBD5)
 
 @Composable
 fun NowPlaying(state: PlayerState, liked: Boolean, cover: Modifier, onClose: () -> Unit, onPlaylist: (Track) -> Unit) = KmusicTheme(dark = true) {
@@ -178,11 +181,7 @@ private fun ColumnScope.Controls(
         Tap(R.drawable.ic_skip_previous_fill, "Sebelumnya", size = 36.dp, onClick = link::previous)
         PlayButton(state.playing, 76.dp, state.buffering, link::toggle)
         Tap(R.drawable.ic_skip_next_fill, "Berikutnya", size = 36.dp, onClick = link::next)
-        Tap(
-            if (state.repeat == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
-            when (state.repeat) { Player.REPEAT_MODE_OFF -> "Ulangi semua"; Player.REPEAT_MODE_ALL -> "Ulangi satu lagu"; else -> "Matikan ulangi" },
-            if (state.repeat == Player.REPEAT_MODE_OFF) Quiet else colors.primary, onClick = link::cycleRepeat,
-        )
+        RepeatButton(state.repeat, link::cycleRepeat)
     }
     if (state.failed) Text("Lagu ini gagal dimuat. Tekan putar untuk mencoba lagi", color = colors.error, style = MaterialTheme.typography.bodyMedium)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -191,17 +190,37 @@ private fun ColumnScope.Controls(
             Text(track.source.label, style = MaterialTheme.typography.labelMedium)
             Text(track.license, style = MaterialTheme.typography.labelSmall, color = Quiet)
         }
-        Tap(R.drawable.ic_photo_camera, "Pakai di Studio") { onClose(); actions.go("studio") }
+        SleepButton()
+        Tap(R.drawable.ic_photo_camera, "Pakai di Studio") { app.forStudio.value = track; onClose(); actions.go("studio") }
         Tap(R.drawable.ic_playlist_add, "Tambah ke playlist") { onPlaylist(track) }
         Tap(R.drawable.ic_queue_music, "Buka antrean", onClick = onQueue)
     }
-    val lyrics by produceState("", track.key) { value = ""; value = attempt { app.library.lyrics(track) }.getOrDefault("") }
-    if (lyrics.isNotEmpty()) {
-        Spacer(Modifier.height(16.dp))
-        Column(Modifier.fillMaxWidth().clip(CardShape).background(Color(0x26FFFFFF)).padding(20.dp)) {
-            Text("Lirik", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(8.dp))
-            Text(lyrics, style = MaterialTheme.typography.bodyLarge)
+    Spacer(Modifier.height(16.dp))
+    LyricsCard(track, { link.position }, state.playing, link::seek, Modifier.clip(CardShape).background(Color(0x26FFFFFF)))
+}
+
+@Composable
+internal fun RepeatButton(mode: Int, onClick: () -> Unit) = Tap(
+    if (mode == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
+    when (mode) { Player.REPEAT_MODE_OFF -> "Ulangi semua"; Player.REPEAT_MODE_ALL -> "Ulangi satu lagu"; else -> "Matikan ulangi" },
+    if (mode == Player.REPEAT_MODE_OFF) Quiet else MaterialTheme.colorScheme.primary, onClick = onClick,
+)
+
+@Composable
+internal fun SleepButton() {
+    val app = LocalContext.current.app
+    val at by app.sleepAt.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    fun set(minutes: Int?) {
+        open = false
+        app.sleepIn(minutes)
+        app.messages.tryEmit(if (minutes == null) "Timer tidur dimatikan" else "Musik berhenti $minutes menit lagi")
+    }
+    Box {
+        Tap(R.drawable.ic_bedtime, if (at == null) "Timer tidur" else "Timer tidur menyala", if (at == null) LocalContentColor.current else MaterialTheme.colorScheme.primary) { open = true }
+        DropdownMenu(open, { open = false }) {
+            for (m in listOf(15, 30, 60)) DropdownMenuItem({ Text("$m menit") }, { set(m) })
+            if (at != null) DropdownMenuItem({ Text("Matikan timer") }, { set(null) })
         }
     }
 }

@@ -76,6 +76,8 @@ class PlaybackService : MediaSessionService() {
     private lateinit var island: Island
     private val file by lazy { AtomicFile(queueFile(this)) }
     private var failures = 0
+    /** Of the last error, shown so that a user can tell us. */
+    private var code = 0
     private var recovery: Job? = null
     private var history: Job? = null
     private var recorded: MediaItem? = null
@@ -127,6 +129,7 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             app.prefs.filterNotNull().map { it.skipSilence }.distinctUntilChanged().collect { player.skipSilenceEnabled = it }
         }
+        scope.launch { app.sleep.collect { player.pause() } }
         scope.launch {
             while (true) {
                 delay(15_000)
@@ -173,6 +176,7 @@ class PlaybackService : MediaSessionService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             recovery?.cancel()
             recorded = null
+            code = 0
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -233,6 +237,8 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             val track = player.currentMediaItem?.trackOrNull() ?: return
+            code = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: error.errorCode
+            Log.w("Kmusic", "${track.source} failed: ${error.errorCodeName} ${error.cause}")
             if (!online() && track.streamUrl.startsWith("https")) {
                 app.messages.tryEmit("Koneksi terputus. Tekan putar untuk mencoba lagi")
                 return
@@ -273,7 +279,7 @@ class PlaybackService : MediaSessionService() {
             }
             else -> {
                 player.pause()
-                app.messages.tryEmit("\"${track.title}\" tidak bisa diputar")
+                app.messages.tryEmit("${track.source.label} tidak mengirim lagunya" + if (code == 0) "" else " (kode $code)")
                 return
             }
         }

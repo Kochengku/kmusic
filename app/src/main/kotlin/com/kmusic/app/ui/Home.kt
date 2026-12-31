@@ -244,7 +244,7 @@ fun HomeScreen() {
             }
             state.charts["ID"]?.let { item(key = "chart") { Chart(it) } }
             if (recent.isNotEmpty()) item(key = "recent") {
-                SectionTitle("Baru diputar")
+                SectionTitle("Baru diputar") { if (recent.any { it.source == Source.YOUTUBE }) YouTubeMark(Modifier.padding(end = 12.dp)) }
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     recent.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,7 +274,7 @@ fun HomeScreen() {
                 ) {
                     YouTubeMark()
                     Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                        Text("Musik di YouTube", style = MaterialTheme.typography.titleMedium)
+                        Text("Jelajahi lagu populer", style = MaterialTheme.typography.titleMedium)
                         Text("Trending, dangdut, K-pop, dan playlist", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Glyph(R.drawable.ic_chevron_right, null, tint = MaterialTheme.colorScheme.outline, size = 20.dp)
@@ -314,7 +314,7 @@ private val CardPage = object : PageSize {
 private fun Chart(list: List<Video>) {
     val watch = rememberWatch()
     val pager = rememberPagerState { minOf(list.size, 10) }
-    SectionTitle("Trending Indonesia", "Musik yang paling ramai di YouTube hari ini") { YouTubeMark(Modifier.padding(end = 12.dp)) }
+    SectionTitle("Trending Indonesia", "Yang paling ramai hari ini") { YouTubeMark(Modifier.padding(end = 12.dp)) }
     HorizontalPager(pager, contentPadding = PaddingValues(start = 16.dp, end = 48.dp), pageSize = CardPage, pageSpacing = 4.dp, key = { list[it].id }) { page ->
         val video = list[page]
         VideoCard(

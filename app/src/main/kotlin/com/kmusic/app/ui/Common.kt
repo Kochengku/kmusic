@@ -1,5 +1,6 @@
 package com.kmusic.app.ui
 
+import com.kmusic.app.data.Source
 import androidx.compose.foundation.layout.safeDrawing
 import coil3.request.CachePolicy
 import androidx.annotation.DrawableRes
@@ -132,6 +133,11 @@ fun Tap(@DrawableRes icon: Int, label: String, tint: Color = LocalContentColor.c
         Glyph(icon, label, tint = if (enabled) tint else tint.copy(alpha = 0.38f), size = size)
     }
 
+/** YouTube's rules limit how long its pictures may be kept, so they never reach the disk. */
+@Composable
+fun picture(url: String): Any =
+    if ("ytimg.com" in url) ImageRequest.Builder(LocalContext.current).data(url).diskCachePolicy(CachePolicy.DISABLED).build() else url
+
 /** A cover. While it loads, or when there is none, bars on a colour of its own stand in; both differ per song. */
 @Composable
 fun Cover(url: String, seed: String, modifier: Modifier = Modifier, shape: Shape = CoverShape) {
@@ -150,7 +156,7 @@ fun Cover(url: String, seed: String, modifier: Modifier = Modifier, shape: Shape
             }
         }
         if (url.isNotEmpty()) AsyncImage(
-            url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = { loaded = true },
+            picture(url), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = { loaded = true },
         )
     }
 }
@@ -237,10 +243,14 @@ fun TrackRow(
                 track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (current) colors.primary else colors.onSurface,
             )
-            Text(
-                if (showSource) "${track.artist} · ${track.source.label}" else track.artist,
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Its rules ask for this mark wherever its songs stand between those of others.
+                if (track.source == Source.YOUTUBE) YouTubeMark(Modifier.padding(end = 6.dp), 14.dp)
+                Text(
+                    if (showSource && track.source != Source.YOUTUBE) "${track.artist} · ${track.source.label}" else track.artist,
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         if (current) Equalizer(LocalIsPlaying.current)

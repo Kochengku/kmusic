@@ -62,6 +62,7 @@ interface MusicDao {
     fun topGenre(): Flow<String?>
 
     @Query("SELECT * FROM tracks WHERE source = 'LOCAL' ORDER BY title COLLATE NOCASE") fun local(): Flow<List<Track>>
+    @Query("SELECT `key` FROM tracks WHERE source = 'YOUTUBE'") suspend fun videoKeys(): List<String>
     @Query("DELETE FROM tracks WHERE `key` = :key") suspend fun deleteTrack(key: String)
 
     @Query(

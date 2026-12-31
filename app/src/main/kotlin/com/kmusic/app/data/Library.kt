@@ -1,5 +1,7 @@
 package com.kmusic.app.data
 
+import java.util.UUID
+import java.io.File
 import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
@@ -38,8 +40,15 @@ class Library(private val context: Context, val http: Http, val dao: MusicDao, p
     suspend fun artist(source: Source, id: String, name: String): Found =
         sources[source]?.let { if (id.isEmpty()) it.search(name, 0) else it.artist(id, name) } ?: Found()
 
-    suspend fun lyrics(track: Track): String =
-        if (track.source == Source.JAMENDO) jamendo.lyrics(track.key.substringAfter(':')) else ""
+    private fun lyricsFile(track: Track) = File(context.filesDir, "lyrics").resolve(UUID.nameUUIDFromBytes(track.key.toByteArray()).toString())
+
+    /** The user's own text comes first, then what the artist published. */
+    suspend fun lyrics(track: Track): String = withContext(Dispatchers.IO) { lyricsFile(track).takeIf { it.exists() }?.readText() }
+        ?: if (track.source == Source.JAMENDO) jamendo.lyrics(track.key.substringAfter(':')) else ""
+
+    suspend fun saveLyrics(track: Track, text: String): Unit = withContext(Dispatchers.IO) {
+        lyricsFile(track).run { if (text.isBlank()) delete() else { parentFile?.mkdirs(); writeText(text.take(20_000)) } }
+    }
 
     /** The same song from another source, for when the current one stops working. */
     suspend fun findAlternative(track: Track): Track? = coroutineScope {
@@ -96,6 +105,19 @@ class Library(private val context: Context, val http: Http, val dao: MusicDao, p
         }
         dao.save(tracks)
         tracks.size
+    }
+
+    /** YouTube lets its data be kept for 30 days. Titles and pictures of saved videos are read anew before that. */
+    suspend fun refreshVideos() {
+        val prefs = settings.flow.first()
+        val now = System.currentTimeMillis()
+        if (!prefs.youtubeAgreed || now - prefs.videosAt < 20 * 86_400_000L) return
+        dao.videoKeys().chunked(50).forEach { keys ->
+            val fresh = attempt { youtube.byId(keys.map { it.substringAfter(':') }) }.getOrElse { return }.map { it.toTrack() }
+            dao.save(fresh)
+            (keys - fresh.map { it.key }.toSet()).forEach { dao.unlike(it); dao.deleteTrack(it) }
+        }
+        settings.set(Settings.VIDEOS_AT, now)
     }
 
     suspend fun removeLocal(track: Track) {

@@ -1,5 +1,8 @@
 package com.kmusic.app.player
 
+import com.kmusic.app.data.toVideo
+import com.kmusic.app.data.Source
+import com.kmusic.app.app
 import android.content.ComponentName
 import android.content.Context
 import androidx.core.content.ContextCompat
@@ -38,32 +41,37 @@ class PlayerLink(private val context: Context) {
 
     val position: Long get() = controller?.currentPosition ?: 0
 
+    private val videos = context.app.videos
+
     private inline fun use(block: MediaController.() -> Unit) { controller?.block() }
 
     /** Starts a list in its own order; songs without a playable address are left out. */
     fun play(tracks: List<Track>, index: Int = 0) {
+        val wanted = tracks.getOrNull(index) ?: return
+        if (wanted.source == Source.YOUTUBE) return videos.play(tracks.filter { it.source == Source.YOUTUBE }.map { it.toVideo() }, wanted.toVideo())
         controller?.run {
             val good = tracks.filter { isPlayableUrl(it.streamUrl) }
             if (good.isEmpty()) return
             shuffleModeEnabled = false
-            setMediaItems(good.map { it.toMediaItem() }, good.indexOf(tracks.getOrNull(index)).coerceAtLeast(0), 0)
+            setMediaItems(good.map { it.toMediaItem() }, good.indexOf(wanted).coerceAtLeast(0), 0)
             prepare()
             play()
         }
     }
 
     fun shuffle(tracks: List<Track>) {
-        controller?.run {
-            if (tracks.isEmpty()) return
-            play(tracks, Random.nextInt(tracks.size))
-            shuffleModeEnabled = true
-        }
+        if (tracks.isEmpty()) return
+        val first = Random.nextInt(tracks.size)
+        if (tracks[first].source == Source.YOUTUBE) return play(listOf(tracks[first]) + (tracks - tracks[first]).shuffled())
+        play(tracks, first)
+        use { shuffleModeEnabled = true }
     }
 
     fun playNext(track: Track) = insert(track, next = true)
     fun enqueue(track: Track) = insert(track, next = false)
 
     private fun insert(track: Track, next: Boolean) {
+        if (track.source == Source.YOUTUBE) return videos.add(track.toVideo(), next)
         controller?.run {
             if (!isPlayableUrl(track.streamUrl)) return
             if (mediaItemCount == 0) return play(listOf(track))

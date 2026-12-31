@@ -1,5 +1,13 @@
 package com.kmusic.app.studio
 
+import kotlin.math.min
+import android.text.style.ForegroundColorSpan
+import android.text.StaticLayout
+import android.text.Spanned
+import android.text.SpannableString
+import android.text.Layout
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.ColorMatrix
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -51,29 +59,30 @@ class StudioRenderer(
     private var h = 1920f
     private var t = 0f
     private lateinit var s: StudioSpec
+    private val loop get() = s.seconds.toFloat()
     private var textFont: StudioFont? = null
 
     private fun has(e: Effect) = e in s.effects
 
     /** -1..1, [cycles] whole turns per loop. */
-    private fun wave(cycles: Int, phase: Float = 0f) = sin(2 * PI.toFloat() * (t / LOOP_SECONDS * cycles + phase))
+    private fun wave(cycles: Int, phase: Float = 0f) = sin(2 * PI.toFloat() * (t / loop * cycles + phase))
 
     /** Loudness 0..1: measured from the song when available, else its tempo, else a slow breath. */
     private fun level(at: Float = t): Float {
-        val time = ((at % LOOP_SECONDS) + LOOP_SECONDS) % LOOP_SECONDS
+        val time = ((at % loop) + loop) % loop
         if (envelope != null && envelope.isNotEmpty()) return envelope[(time * FPS).toInt() % envelope.size]
         if (s.bpm > 0) {
-            val beats = max(1, (s.bpm * LOOP_SECONDS / 60).roundToInt())
-            return exp(-3.5f * ((time / LOOP_SECONDS * beats) % 1f))
+            val beats = max(1, (s.bpm * loop / 60).roundToInt())
+            return exp(-3.5f * ((time / loop * beats) % 1f))
         }
-        return 0.5f + 0.35f * sin(2 * PI.toFloat() * time / LOOP_SECONDS * 4)
+        return 0.5f + 0.35f * sin(2 * PI.toFloat() * time / loop * 4)
     }
 
     private val pulse get() = if (has(Effect.PULSE)) level() else 0.4f
 
     fun draw(canvas: Canvas, width: Int, height: Int, seconds: Float, spec: StudioSpec) {
         s = spec
-        t = seconds % LOOP_SECONDS
+        t = seconds % loop
         h = 1080f * height / width
         canvas.withSave {
             scale(width / 1080f, width / 1080f)
@@ -87,7 +96,10 @@ class StudioRenderer(
                 Template.MINIMAL -> minimal()
                 Template.ALBUM_3D -> album3d()
                 Template.CINEMATIC -> cinematic()
+                Template.VINYL -> vinyl()
+                Template.LYRICS -> lyricCard()
             }
+            lyrics()
         }
     }
 
@@ -275,11 +287,125 @@ class StudioRenderer(
         glowFrame(RectF(0f, bar, 1080f, h - bar), 0f)
     }
 
+    private fun Canvas.vinyl() {
+        backdrop(ColorUtils.blendARGB(tint, Color.BLACK, 0.25f), 0xFF0B0B0D.toInt())
+        drift()
+        particles()
+        val r = if (tall) 430f else 300f
+        val cx = 540f
+        val cy = if (tall) 760f else 390f
+        val disc = RectF(cx - r, cy - r, cx + r, cy + r)
+        glowFrame(disc, r)
+        shadow(disc, r)
+        withSave {
+            rotate(360f * max(1, s.seconds / 4) * t / loop, cx, cy)
+            fill.reset(0xFF101012.toInt())
+            drawCircle(cx, cy, r, fill)
+            var groove = r * 0.62f
+            while (groove < r - 8f) {
+                line.reset(Color.argb(if (groove.toInt() % 3 == 0) 46 else 24, 255, 255, 255), 2f)
+                drawCircle(cx, cy, groove, line)
+                groove += 13f
+            }
+            val label = r * 0.56f
+            photo(RectF(cx - label, cy - label, cx + label, cy + label), label)
+        }
+        // The light stays where it is while the record turns below it.
+        fill.reset(Color.WHITE)
+        fill.shader = LinearGradient(
+            disc.left, disc.top, disc.right, disc.bottom,
+            intArrayOf(Color.argb(54, 255, 255, 255), Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(34, 255, 255, 255)), floatArrayOf(0f, 0.38f, 0.62f, 1f), Shader.TileMode.CLAMP,
+        )
+        drawCircle(cx, cy, r, fill)
+        fill.reset(0xFF0B0B0D.toInt())
+        drawCircle(cx, cy, 13f, fill)
+        // The arm rests on the grooves and trembles a little with the music.
+        val base = cx + r + 40f
+        line.reset(0xFFD8D8DC.toInt(), 12f)
+        path.rewind()
+        path.moveTo(base, cy - r + 10f); path.lineTo(base, cy - r * 0.1f); path.lineTo(cx + r * 0.74f, cy + r * (0.36f + 0.01f * pulse))
+        drawPath(path, line)
+        fill.reset(0xFFD8D8DC.toInt())
+        drawCircle(base, cy - r + 10f, 30f, fill)
+        reflection(disc, r)
+        val y = (if (tall) 1420f else 840f) + shift
+        label(s.title, 540f, y, 940f, if (tall) 78f else 56f, Color.WHITE, bold = true, center = true)
+        label(s.artist, 540f, y + if (tall) 66f else 50f, 900f, if (tall) 42f else 32f, s.accent, center = true)
+        extras(290f, y + (if (tall) 210f else 130f), 500f, if (tall) 90f else 50f)
+    }
+
+    /** The words are the picture here; the song sits small above them. */
+    private fun Canvas.lyricCard() {
+        full(soft, 1.2f)
+        drawColor(Color.argb(118, 10, 10, 14))
+        drift()
+        particles()
+        val top = (if (tall) 210f else 70f) + shift
+        val size = if (tall) 190f else 140f
+        val art = RectF(90f, top, 90f + size, top + size)
+        shadow(art, 28f)
+        photo(art, 28f)
+        val x = art.right + 36f
+        label(s.title, x, top + size * 0.46f, 990f - x, if (tall) 54f else 42f, Color.WHITE, bold = true)
+        label(s.artist, x, top + size * 0.78f, 990f - x, if (tall) 38f else 30f, 0xFFD0D0D4.toInt())
+        if (s.lyrics.isEmpty()) label(s.title, 540f, h / 2, 940f, if (tall) 110f else 80f, Color.WHITE, bold = true, center = true)
+        extras(90f, h - if (tall) 210f else 60f, 900f, if (tall) 110f else 70f)
+    }
+
+    private fun paragraph(value: CharSequence, size: Float, color: Int): StaticLayout {
+        typeface(true)
+        text.color = color
+        text.textSize = size
+        text.textAlign = Paint.Align.LEFT
+        return StaticLayout.Builder.obtain(value, 0, value.length, text, 920).setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setLineSpacing(0f, 1.08f).setMaxLines(4).setEllipsize(TextUtils.TruncateAt.END).build()
+    }
+
+    /** The line that is sung now, over the finished picture. */
+    private fun Canvas.lyrics() {
+        val now = t * 1000
+        val i = s.lyrics.indexOfLast { it.at <= now }
+        val current = s.lyrics.getOrNull(i) ?: return
+        val end = s.lyrics.getOrNull(i + 1)?.at?.toFloat() ?: (loop * 1000)
+        // Short lines fade faster, so every line is fully there for at least half of its time.
+        val edge = min(220f, (end - current.at) / 4).coerceAtLeast(1f)
+        val fade = min((now - current.at) / edge, (end - now) / edge).coerceIn(0f, 1f)
+        val size = if (tall) 74f else 56f
+        val y = h * s.lyricY
+        val soft = (255 * fade).toInt()
+        fun put(value: CharSequence, big: Float, color: Int, middle: Float, above: Boolean? = null) = withSave {
+            if (value.isEmpty()) return@withSave
+            text.setShadowLayer(20f, 0f, 3f, Color.argb(Color.alpha(color) * 3 / 4, 0, 0, 0))
+            val block = paragraph(value, big, color)
+            translate(80f, if (above == null) middle - block.height / 2f else if (above) middle - block.height else middle)
+            block.draw(this)
+            text.clearShadowLayer()
+        }
+        when (s.lyricStyle) {
+            LyricStyle.LINE -> put(current.text, size, Color.argb(soft, 255, 255, 255), y + 22f * (1 - fade))
+            LyricStyle.KARAOKE -> {
+                val sung = (current.text.length * ((now - current.at) / (end - current.at) / 0.85f)).toInt().coerceIn(0, current.text.length)
+                val words = SpannableString(current.text)
+                // A dark accent would disappear on the photo.
+                val bright = ColorUtils.blendARGB(s.accent, Color.WHITE, if (ColorUtils.calculateLuminance(s.accent) < 0.35) 0.6f else 0.1f)
+                words.setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(bright, soft)), 0, sung, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                put(words, size, Color.argb((soft * 0.55f).toInt(), 255, 255, 255), y)
+            }
+            LyricStyle.STACK -> {
+                put(current.text, size, Color.WHITE, y)
+                val half = paragraph(current.text, size, Color.WHITE).height / 2f + 26f
+                s.lyrics.getOrNull(i - 1)?.let { put(it.text, size * 0.66f, Color.argb(120, 255, 255, 255), y - half, above = true) }
+                s.lyrics.getOrNull(i + 1)?.let { put(it.text, size * 0.66f, Color.argb(120, 255, 255, 255), y + half, above = false) }
+            }
+        }
+    }
+
     // Building blocks
 
     private fun Paint.reset(c: Int, width: Float = 0f) {
         shader = null
         xfermode = null
+        colorFilter = null
         color = c
         strokeWidth = width
     }
@@ -309,7 +435,7 @@ class StudioRenderer(
             for (i in 0..96) {
                 val u = i / 96f
                 val a = level(t - (1 - u) * 2f) * sin(PI.toFloat() * u) // the last two seconds roll by
-                val y = mid + a * height / 2 * sin(u * 60f + 2 * PI.toFloat() * t / LOOP_SECONDS * 8)
+                val y = mid + a * height / 2 * sin(u * 60f + 2 * PI.toFloat() * t / loop * 8)
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x + u * w, y)
             }
             drawPath(path, line)
@@ -329,7 +455,8 @@ class StudioRenderer(
     }
 
     private fun Canvas.progress(x: Float, y: Float, w: Float) {
-        val u = 0.15f + 0.7f * t / LOOP_SECONDS
+        val at = s.startMs + (t * 1000).toLong()
+        val u = if (s.durationMs > 0) (at.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0.15f + 0.7f * t / loop
         line.reset(Color.argb(80, 255, 255, 255), 8f)
         drawLine(x, y, x + w, y, line)
         line.reset(Color.WHITE, 8f)
@@ -337,7 +464,7 @@ class StudioRenderer(
         fill.reset(Color.WHITE)
         drawCircle(x + w * u, y, 12f, fill)
         if (s.durationMs > 0) {
-            label(formatDuration((s.durationMs * u).toLong()), x, y + 46f, 200f, 26f, 0xFFC4C4C8.toInt())
+            label(formatDuration(at), x, y + 46f, 200f, 26f, 0xFFC4C4C8.toInt())
             label(formatDuration(s.durationMs), x + w, y + 46f, 200f, 26f, 0xFFC4C4C8.toInt(), end = true)
         }
     }
@@ -361,7 +488,7 @@ class StudioRenderer(
     private fun Canvas.reel(cx: Float, cy: Float, r: Float) = withSave {
         line.reset(0xFF3B1F1A.toInt(), 6f)
         drawCircle(cx, cy, r, line)
-        rotate(360f * 2 * t / LOOP_SECONDS, cx, cy)
+        rotate(360f * 2 * t / loop, cx, cy)
         fill.reset(0xFF3B1F1A.toInt())
         repeat(6) {
             rotate(60f, cx, cy)
@@ -407,10 +534,22 @@ class StudioRenderer(
 
     private val shaders = HashMap<Bitmap, BitmapShader>()
 
+    private fun tone(red: Float, green: Float, blue: Float, saturation: Float, lift: Float = 0f) = ColorMatrixColorFilter(
+        ColorMatrix().apply {
+            setSaturation(saturation)
+            postConcat(ColorMatrix(floatArrayOf(red, 0f, 0f, 0f, lift, 0f, green, 0f, 0f, lift, 0f, 0f, blue, 0f, lift, 0f, 0f, 0f, 1f, 0f)))
+        },
+    )
+    private val filters = mapOf(
+        Look.MONO to tone(1f, 1f, 1f, 0f), Look.WARM to tone(1.1f, 1.01f, 0.84f, 1.1f),
+        Look.COOL to tone(0.88f, 1f, 1.14f, 0.95f), Look.FADED to tone(0.84f, 0.84f, 0.82f, 0.62f, 30f),
+    )
+
     private fun textured(b: Bitmap, k: Float, x: Float, y: Float) {
         fill.reset(Color.BLACK)
         warp.setScale(k, k)
         warp.postTranslate(x, y)
+        if (b !== cover) fill.colorFilter = filters[s.look]
         fill.shader = shaders.getOrPut(b) { BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }.apply { setLocalMatrix(warp) }
     }
 
@@ -550,10 +689,18 @@ class StudioRenderer(
     private fun Canvas.particles(color: Int = Color.WHITE) {
         if (!has(Effect.PARTICLES)) return
         for (d in dots) {
-            val y = ((d[1] - t / LOOP_SECONDS * d[3]) % 1f + 1f) % 1f
+            val y = ((d[1] - t / loop * d[3]) % 1f + 1f) % 1f
             fill.reset(ColorUtils.setAlphaComponent(color, (70 + 70 * wave(3, d[4])).toInt()))
             drawCircle(d[0] * 1080f + 24f * wave(1, d[4]), y * h, d[2] * (0.8f + 0.4f * pulse), fill)
         }
+    }
+
+    private fun typeface(bold: Boolean) {
+        if (textFont != s.font) {
+            text.typeface = ResourcesCompat.getFont(context, s.font.res)
+            textFont = s.font
+        }
+        text.fontVariationSettings = if (s.font.variable) "'wght' ${if (bold) 700 else 500}" else null
     }
 
     private fun Canvas.label(
@@ -561,11 +708,7 @@ class StudioRenderer(
         bold: Boolean = false, center: Boolean = false, end: Boolean = false,
     ) {
         if (value.isEmpty()) return
-        if (textFont != s.font) {
-            text.typeface = ResourcesCompat.getFont(context, s.font.res)
-            textFont = s.font
-        }
-        text.fontVariationSettings = if (s.font.variable) "'wght' ${if (bold) 700 else 500}" else null
+        typeface(bold)
         text.color = color
         text.textSize = size
         val width = text.measureText(value)

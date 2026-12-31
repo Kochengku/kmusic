@@ -7,15 +7,36 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** A video or a public playlist. Not a [Track] on purpose: it only plays in YouTube's own player, never in our queue. */
+/** A video or a public playlist. It only plays in YouTube's own player, never in our queue. */
 data class Video(
     val id: String, val title: String, val channel: String, val artwork: String, val durationMs: Long = 0, val playlist: Boolean = false,
 )
 
 data class VideoPage(val videos: List<Video>, val next: String)
 
+/** YouTube makes these from the record itself: official sound, and the picture is nothing but the cover. */
+val Video.coverOnly get() = channel.endsWith(TOPIC)
+private const val TOPIC = " - Topic"
+private const val COVER_ONLY = "Audio resmi"
+
+/** For history, likes and playlists. Without an audio address, so our own player can never take it. */
+fun Video.toTrack() = Track(
+    key = "YOUTUBE:$id", source = Source.YOUTUBE, title = title, artist = channel.removeSuffix(TOPIC), streamUrl = "", artwork = artwork,
+    durationMs = durationMs, license = if (coverOnly) COVER_ONLY else "Video", pageUrl = "https://www.youtube.com/watch?v=$id",
+)
+
+fun Track.toVideo() = Video(key.substringAfter(':'), title, if (license == COVER_ONLY) artist + TOPIC else artist, artwork, durationMs)
+
+private val extras = Regex("""\s*[(\[][^)\]]*\b(official|video|audio|visuali[sz]er|lyrics?|lirik|mv|m/v|live|hd|4k|remaster(ed)?|clip|karaoke)\b[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
+
+/** "Dewa 19 - Kangen (Official Video) | Aquarius" is the song "Dewa 19 - Kangen". */
+fun songName(title: String): String = title.replace(extras, "").substringBefore(" | ").substringBefore("｜").trim().ifEmpty { title }
+
+/** [SONGS] prefers recordings that show only their cover. */
+enum class Kind { SONGS, VIDEOS, PLAYLISTS }
+
 sealed interface VideoAsk {
-    data class Search(val query: String, val playlists: Boolean = false) : VideoAsk
+    data class Search(val query: String, val kind: Kind = Kind.SONGS) : VideoAsk
     /** The music chart of one country. */
     data class Trending(val region: String) : VideoAsk
 }
@@ -30,7 +51,7 @@ class YouTube(private val http: Http, private val key: suspend () -> String) {
     private var spent: Pair<String, LocalDate>? = null
 
     private suspend fun get(path: String): JSONObject {
-        val key = key().ifEmpty { throw YouTubeError("Pencarian YouTube belum aktif di versi ini") }
+        val key = key().ifEmpty { throw YouTubeError("Pencarian lagu populer belum aktif di versi ini") }
         // Quota returns at midnight Pacific time. Asking again before that is useless.
         val today = LocalDate.now(ZoneId.of("America/Los_Angeles"))
         val search = path.startsWith("search")
@@ -48,19 +69,27 @@ class YouTube(private val http: Http, private val key: suspend () -> String) {
                 // Whole songs only: no shorts, no live radio, no hour-long mixes.
                 .let { VideoPage(youtubeVideos(it).filter { v -> v.durationMs in 60_000..600_000 }, it.optString("nextPageToken")) }
             is VideoAsk.Search -> {
-                val q = "search?part=snippet&maxResults=25&q=${enc(ask.query)}$token"
-                if (ask.playlists) get("$q&type=playlist").let { VideoPage(youtubePlaylists(it), it.optString("nextPageToken")) }
+                // This phrase stands in the description of every cover-only recording.
+                val words = if (ask.kind == Kind.SONGS) "${ask.query} \"provided to youtube by\"" else ask.query
+                val q = "search?part=snippet&maxResults=25&q=${enc(words)}$token"
+                if (ask.kind == Kind.PLAYLISTS) get("$q&type=playlist").let { VideoPage(youtubePlaylists(it), it.optString("nextPageToken")) }
                 else {
                     val found = get("$q&type=video&videoCategoryId=10&videoEmbeddable=true&videoSyndicated=true")
                     val ids = found.optJSONArray("items").objects().mapNotNull { it.optJSONObject("id")?.optString("videoId") }.filter { it.isNotEmpty() }
                     // Durations are not part of a search answer. YouTube's own order is kept.
                     val details = if (ids.isEmpty()) emptyMap()
                     else youtubeVideos(get("videos?part=snippet,contentDetails,status&id=${ids.joinToString(",")}")).associateBy { it.id }
-                    VideoPage(ids.mapNotNull(details::get).filter { it.durationMs !in 1..59_999 }, found.optString("nextPageToken"))
+                    VideoPage(
+                        ids.mapNotNull(details::get).filter { it.durationMs !in 1..59_999 }.let { l -> if (ask.kind == Kind.SONGS) l.sortedByDescending { it.coverOnly } else l },
+                        found.optString("nextPageToken"),
+                    )
                 }
             }
         }
     }
+
+    /** At most 50 at once, for one unit. Videos that are gone or may not play here are missing from the answer. */
+    suspend fun byId(ids: List<String>): List<Video> = youtubeVideos(get("videos?part=snippet,contentDetails,status&id=${enc(ids.joinToString(","))}"))
 }
 
 private fun JSONObject.str(name: String) = if (isNull(name)) "" else optString(name)
@@ -91,11 +120,11 @@ fun youtubeError(code: Int, body: String): YouTubeError {
     fun any(vararg names: String) = names.any { it in reasons }
     return when {
         any("quotaExceeded", "dailyLimitExceeded", "RATE_LIMIT_EXCEEDED", "rateLimitExceeded") || code == 429 ->
-            YouTubeError("Jatah pencarian YouTube hari ini habis. Kembali tersedia sekitar pukul 15.00 WIB", quota = true)
-        any("API_KEY_INVALID", "keyInvalid") -> YouTubeError("Kunci YouTube aplikasi ini tidak valid")
-        any("accessNotConfigured", "SERVICE_DISABLED") -> YouTubeError("YouTube Data API v3 belum diaktifkan untuk kunci aplikasi ini")
-        code == 403 -> YouTubeError("Kunci aplikasi ini tidak diizinkan memakai YouTube Data API")
-        else -> YouTubeError("YouTube sedang bermasalah (kode $code)")
+            YouTubeError("Jatah pencarian lagu populer hari ini habis. Kembali tersedia sekitar pukul 15.00 WIB", quota = true)
+        any("API_KEY_INVALID", "keyInvalid") -> YouTubeError("Kunci pencarian lagu populer tidak valid")
+        any("accessNotConfigured", "SERVICE_DISABLED") -> YouTubeError("Kunci pencarian lagu populer belum diaktifkan pemiliknya")
+        code == 403 -> YouTubeError("Kunci aplikasi ini tidak diizinkan mencari lagu populer")
+        else -> YouTubeError("Lagu populer sedang bermasalah (kode $code)")
     }
 }
 

@@ -29,7 +29,11 @@ enum class Format(val label: String, val mime: String, val ext: String) {
     PNG("PNG", "image/png", "png"), JPG("JPG", "image/jpeg", "jpg"), MP4("Video MP4", "video/mp4", "mp4"),
 }
 
-private const val FRAMES = (LOOP_SECONDS * FPS).toInt()
+/** A picture shows the design while a line is fully there, not between two lines. */
+fun StudioSpec.stillAt(): Float {
+    val first = lyrics.indexOfFirst { it.text.isNotEmpty() }.takeIf { it >= 0 } ?: return 1.6f
+    return (lyrics[first].at + (lyrics.getOrNull(first + 1)?.at ?: (seconds * 1000L))) / 2000f
+}
 
 suspend fun exportImage(renderer: StudioRenderer, spec: StudioSpec, seconds: Float, format: Format, out: File) =
     withContext(Dispatchers.Default) {
@@ -44,6 +48,7 @@ suspend fun exportImage(renderer: StudioRenderer, spec: StudioSpec, seconds: Flo
 /** One silent loop at 720p. Frames are drawn by the GPU straight into the hardware encoder. */
 suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, out: File, onProgress: (Float) -> Unit) =
     withContext(Dispatchers.Default) {
+        val frames = spec.seconds * FPS
         val w = 720
         val h = spec.shape.height * w / spec.shape.width
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
@@ -83,7 +88,7 @@ suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, out: File, o
             val surface = codec.createInputSurface()
             codec.start()
             try {
-                for (frame in 0 until FRAMES) {
+                for (frame in 0 until frames) {
                     ensureActive()
                     val canvas = surface.lockHardwareCanvas()
                     try {
@@ -92,14 +97,14 @@ suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, out: File, o
                         surface.unlockCanvasAndPost(canvas)
                     }
                     drain(false)
-                    onProgress((frame + 1f) / FRAMES)
+                    onProgress((frame + 1f) / frames)
                 }
                 codec.signalEndOfInputStream()
                 drain(true)
             } finally {
                 surface.release()
             }
-            if (written < FRAMES * 9 / 10) throw IOException("Video tidak lengkap ($written dari $FRAMES gambar)")
+            if (written < frames * 9 / 10) throw IOException("Video tidak lengkap ($written dari $frames gambar)")
             muxer.stop()
         } finally {
             codec.release()
@@ -131,8 +136,9 @@ suspend fun saveToGallery(context: Context, file: File, format: Format): Uri = w
     uri
 }
 
-/** Loudness of one loop of the song, 30 values a second scaled to 0..1, so frames can move with the real music. */
-suspend fun loadEnvelope(context: Context, track: Track): FloatArray? = runInterruptible(Dispatchers.IO) {
+/** Loudness of one part of the song, 30 values a second scaled to 0..1, so frames can move with the real music. */
+suspend fun loadEnvelope(context: Context, track: Track, startMs: Long, seconds: Int): FloatArray? = runInterruptible(Dispatchers.IO) {
+    val frames = seconds * FPS
     val url = track.lowUrl.ifEmpty { track.streamUrl }
     if (!isPlayableUrl(url)) return@runInterruptible null
     val extractor = MediaExtractor()
@@ -144,17 +150,16 @@ suspend fun loadEnvelope(context: Context, track: Track): FloatArray? = runInter
         } ?: return@runInterruptible null
         val format = extractor.getTrackFormat(index)
         extractor.selectTrack(index)
-        // Intros are often quiet; half a minute in, the song has usually started.
-        if (track.durationMs > 60_000) extractor.seekTo(30_000_000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+        if (startMs > 0) extractor.seekTo(startMs * 1000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
         codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).apply { configure(format, null, null, 0); start() }
-        val loud = ArrayList<Float>(FRAMES)
+        val loud = ArrayList<Float>(frames)
         val info = MediaCodec.BufferInfo()
         var perFrame = 0
         var float = false
         var sum = 0.0
         var count = 0
         var inputDone = false
-        while (loud.size < FRAMES) {
+        while (loud.size < frames) {
             if (Thread.interrupted()) throw InterruptedException()
             if (!inputDone) codec.dequeueInputBuffer(10_000).takeIf { it >= 0 }?.let { i ->
                 val size = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
@@ -179,7 +184,7 @@ suspend fun loadEnvelope(context: Context, track: Track): FloatArray? = runInter
             codec.releaseOutputBuffer(o, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
-        normalise(loud.take(FRAMES))
+        normalise(loud.take(frames))
     } catch (_: IOException) {
         null
     } catch (_: IllegalStateException) { // includes MediaCodec.CodecException

@@ -6,11 +6,12 @@ Pemutar musik gratis untuk Android 8 ke atas: lagu populer dari YouTube dan musi
 
 ## Fitur
 
-- Trending Indonesia, hits dunia, dan tangga lagu Korea dari YouTube, diputar langsung di aplikasi dan lanjut sendiri ke lagu berikutnya.
+- Trending Indonesia, hits dunia, dan tangga lagu Korea dari YouTube, diputar langsung di aplikasi, tetap berjalan saat pindah halaman, dan lanjut di jendela kecil saat kamu keluar.
 - Satu pencarian untuk semua sumber, dengan filter per sumber. Sumber yang mati tidak menghalangi yang lain.
 - Lagu dari sumber selain YouTube tetap berjalan saat aplikasi ditutup dan layar mati, dengan kontrol di notifikasi dan layar kunci.
 - Dynamic Island: pil kecil di atas aplikasi lain, bisa diperbesar. Mati secara bawaan dan hanya muncul jika kamu memberi izin.
-- Studio: gabungkan foto dan lagu dalam delapan bingkai, simpan sebagai PNG, JPG, atau video MP4 yang bergerak mengikuti lagunya.
+- Studio: gabungkan foto dan lagu dalam sepuluh bingkai, tampilkan lirik bagian yang dipilih, lalu simpan sebagai PNG, JPG, atau video MP4 yang bergerak mengikuti lagunya.
+- Lirik yang kamu tempel sendiri, dengan waktu dari format LRC atau dari ketukanmu sambil mendengarkan. Tersimpan hanya di HP.
 - Playlist, lagu disukai, riwayat, antrean, acak, ulangi, dan file musik dari HP.
 - Tema terang, gelap, dan ikut sistem. Ada mode hemat baterai dan kurangi animasi.
 
@@ -28,7 +29,8 @@ Pemutar musik gratis untuk Android 8 ke atas: lagu populer dari YouTube dan musi
 
 Yang sengaja tidak bisa dilakukan:
 
-- **YouTube berhenti saat aplikasi ditutup.** Aturan YouTube melarang pemutaran di latar belakang.
+- **YouTube berhenti saat layar mati.** Aturan YouTube melarang pemutaran yang tidak terlihat. Saat keluar dari aplikasi, videonya pindah ke jendela kecil Android.
+- **Tanda YouTube tetap ada.** Aturannya meminta ikon di dekat isinya dan persetujuan di halaman pertama.
 - **Lagu label besar hanya lewat YouTube.** Sumber musik bebas memang tidak memilikinya.
 - **Internet Archive hanya menampilkan netlabel berlisensi.** Bagian unggahan umumnya berisi banyak lagu tanpa izin.
 - **Video dari Studio tidak bersuara.** Banyak lisensi melarang lagu dipasang ke video.

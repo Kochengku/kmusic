@@ -1,5 +1,8 @@
 package com.kmusic.app
 
+import kotlinx.coroutines.Job
+import com.kmusic.app.player.Videos
+import com.kmusic.app.data.Track
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
@@ -20,7 +23,6 @@ import com.kmusic.app.data.Library
 import com.kmusic.app.data.MusicDb
 import com.kmusic.app.data.Prefs
 import com.kmusic.app.data.Settings
-import com.kmusic.app.data.Video
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,8 +53,25 @@ class App : Application(), SingletonImageLoader.Factory {
     /** Whether the main screen is on display; the island only shows when it is not. */
     val visible = MutableStateFlow(false)
 
-    /** The list a video was started from; the next one follows by itself. */
-    var videos: List<Video> = emptyList()
+    val videos = Videos({ messages.tryEmit(it) }) { scope.launch { library.dao.recordPlay(it, System.currentTimeMillis()) } }
+
+    /** A song sent to the Studio by another screen. */
+    val forStudio = MutableStateFlow<Track?>(null)
+
+    /** When the music stops by itself, or null. [sleep] is the moment itself. */
+    val sleepAt = MutableStateFlow<Long?>(null)
+    val sleep = MutableSharedFlow<Unit>()
+    private var sleeping: Job? = null
+
+    fun sleepIn(minutes: Int?) {
+        sleeping?.cancel()
+        sleepAt.value = minutes?.let { System.currentTimeMillis() + it * 60_000L }
+        if (minutes != null) sleeping = scope.launch {
+            delay(minutes * 60_000L)
+            sleep.emit(Unit)
+            sleepAt.value = null
+        }
+    }
 
     /** A search asked for by another screen. */
     val ask = MutableStateFlow("")
@@ -77,6 +96,7 @@ class App : Application(), SingletonImageLoader.Factory {
             }
             library.dao.trimPlays()
             library.dao.prune()
+            library.refreshVideos()
         }
     }
 

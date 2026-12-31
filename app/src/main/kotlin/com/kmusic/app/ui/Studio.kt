@@ -1,5 +1,24 @@
 package com.kmusic.app.ui
 
+import com.kmusic.app.studio.stillAt
+import com.kmusic.app.studio.LyricStyle
+import com.kmusic.app.studio.Look
+import com.kmusic.app.studio.Lengths
+import com.kmusic.app.player.PlayerLink
+import com.kmusic.app.data.toTrack
+import com.kmusic.app.data.toLrc
+import com.kmusic.app.data.timed
+import com.kmusic.app.data.spread
+import com.kmusic.app.data.songName
+import com.kmusic.app.data.parseLyrics
+import com.kmusic.app.data.formatDuration
+import com.kmusic.app.data.clipLines
+import com.kmusic.app.data.Source
+import com.kmusic.app.data.LyricLine
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.selection.toggleable
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -91,7 +110,6 @@ import com.kmusic.app.data.attempt
 import com.kmusic.app.data.userMessage
 import com.kmusic.app.studio.Effect
 import com.kmusic.app.studio.Format
-import com.kmusic.app.studio.LOOP_SECONDS
 import com.kmusic.app.studio.Shape
 import com.kmusic.app.studio.StudioFont
 import com.kmusic.app.studio.StudioRenderer
@@ -118,6 +136,8 @@ enum class Beat(val label: String) {
 
 data class StudioState(
     val spec: StudioSpec = StudioSpec(), val photo: Bitmap? = null, val track: Track? = null, val beat: Beat = Beat.NONE,
+    /** The whole song's lyrics, and the ones shown in this clip as the user sees and edits them. */
+    val song: List<LyricLine> = emptyList(), val words: String = "",
     val renderer: StudioRenderer? = null, val opening: Boolean = false, val exporting: Float? = null,
 )
 
@@ -153,20 +173,67 @@ class StudioVm(private val app: App) : ViewModel() {
     }
 
     fun choose(track: Track) {
-        listening?.cancel()
-        envelope = null
         cover = null
         state.update {
-            it.copy(track = track, beat = Beat.LISTENING, spec = it.spec.copy(title = track.title, artist = track.artist, durationMs = track.durationMs, bpm = track.bpm))
+            it.copy(
+                track = track, song = emptyList(), words = "",
+                // Intros are often quiet; half a minute in, the song has usually started.
+                spec = it.spec.copy(
+                    title = if (track.source == Source.YOUTUBE) songName(track.title) else track.title, artist = track.artist, durationMs = track.durationMs, bpm = track.bpm,
+                    startMs = if (track.durationMs > 60_000) 30_000 else 0, lyrics = emptyList(),
+                ),
+            )
         }
-        listening = viewModelScope.launch {
-            if (track.artwork.isNotEmpty()) cover = bitmap(track.artwork, 480)
+        viewModelScope.launch {
+            // YouTube's pictures may not be kept, so they do not go into a saved design; the photo takes their place.
+            if (track.artwork.isNotEmpty() && track.source != Source.YOUTUBE) bitmap(track.artwork, 480).let { if (state.value.track == track) cover = it }
             refresh()
-            envelope = withTimeoutOrNull(25_000) { attempt { loadEnvelope(app, track) }.getOrNull() }
+        }
+        listen()
+        loadLyrics()
+    }
+
+    /** Measures the loudness of the chosen part. */
+    fun listen() {
+        val track = state.value.track ?: return
+        listening?.cancel()
+        envelope = null
+        state.update { it.copy(beat = Beat.LISTENING) }
+        listening = viewModelScope.launch {
+            val spec = state.value.spec
+            envelope = withTimeoutOrNull(25_000) { attempt { loadEnvelope(app, track, spec.startMs, spec.seconds) }.getOrNull() }
             state.update { it.copy(beat = if (envelope != null) Beat.REAL else if (track.bpm > 0) Beat.TEMPO else Beat.SOFT) }
             refresh()
         }
     }
+
+    fun loadLyrics() {
+        val track = state.value.track ?: return
+        viewModelScope.launch {
+            val song = parseLyrics(attempt { app.library.lyrics(track) }.getOrDefault(""))
+            if (state.value.track != track) return@launch
+            state.update { it.copy(song = song) }
+            part()
+        }
+    }
+
+    /** Moves the clip through the song; timed lyrics move along. */
+    fun part(startMs: Long = state.value.spec.startMs, seconds: Int = state.value.spec.seconds) = state.update { old ->
+        val start = startMs.coerceIn(0, (old.spec.durationMs - seconds * 1000L).coerceAtLeast(0))
+        val lines = if (old.song.timed) clipLines(old.song, start, seconds * 1000L) else spread(old.words.sung(), seconds * 1000L)
+        old.copy(words = if (old.song.timed) lines.joinToString("\n") { it.text } else old.words, spec = old.spec.copy(startMs = start, seconds = seconds, lyrics = lines))
+    }
+
+    fun write(value: String) = state.update { old ->
+        val words = value.take(400)
+        val lines = words.sung()
+        val before = old.spec.lyrics.filter { it.text.isNotEmpty() }
+        // Correcting a word keeps the times; another number of lines needs new ones.
+        val timed = if (lines.size == before.size) before.zip(lines) { l, t -> l.copy(text = t) } else spread(lines, old.spec.seconds * 1000L)
+        old.copy(words = words, spec = old.spec.copy(lyrics = timed))
+    }
+
+    private fun String.sung() = lines().map { it.trim() }.filter { it.isNotEmpty() }
 
     /** Makes the file, then hands it to [done] on the main thread. */
     fun export(format: Format, done: suspend (File) -> Unit) {
@@ -179,7 +246,7 @@ class StudioVm(private val app: App) : ViewModel() {
             attempt {
                 val renderer = withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope) }
                 if (format == Format.MP4) exportVideo(renderer, now.spec, file) { p -> state.update { it.copy(exporting = p) } }
-                else exportImage(renderer, now.spec, 1.6f, format, file)
+                else exportImage(renderer, now.spec, now.spec.stillAt(), format, file)
                 done(file)
             }.onFailure {
                 file.delete()
@@ -206,7 +273,7 @@ class StudioVm(private val app: App) : ViewModel() {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun StudioScreen(playing: Track?) {
+fun StudioScreen(native: Track?, link: PlayerLink) {
     val context = LocalContext.current
     val app = context.app
     val vm = viewModel { StudioVm(app) }
@@ -214,6 +281,10 @@ fun StudioScreen(playing: Track?) {
     val spec = state.spec
     val calm = LocalCalm.current
     var choosing by remember { mutableStateOf(false) }
+    val video = app.videos.now?.takeIf { !it.playlist }
+    val playing = video?.toTrack() ?: native
+    val sent by app.forStudio.collectAsStateWithLifecycle()
+    LaunchedEffect(sent) { sent?.let { vm.choose(it); app.forStudio.value = null } }
     var moving by remember(calm) { mutableStateOf(!calm && Global.getFloat(context.contentResolver, Global.ANIMATOR_DURATION_SCALE, 1f) > 0f) }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let(vm::open) }
     val pick = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
@@ -248,8 +319,13 @@ fun StudioScreen(playing: Track?) {
             label = { Text("Nama artis") }, singleLine = true,
         )
 
+        PartSection(state, vm, if (playing != null && playing.key == state.track?.key) ({ if (video != null) app.videos.position.toLong() else link.position }) else null)
+        LyricsSection(state, vm)
+
         SectionTitle("Bingkai")
         Chips(Template.entries, spec.template, { it.label }) { t -> vm.edit { it.with(t) } }
+        SectionTitle("Nuansa foto")
+        Chips(Look.entries, spec.look, { it.label }) { l -> vm.edit { it.copy(look = l) } }
         SectionTitle("Huruf dan warna")
         Chips(StudioFont.entries, spec.font, { it.label }) { f -> vm.edit { it.copy(font = f) } }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
@@ -288,6 +364,68 @@ fun StudioScreen(playing: Track?) {
     }
 }
 
+@Composable
+private fun PartSection(state: StudioState, vm: StudioVm, position: (() -> Long)?) {
+    val spec = state.spec
+    val end = spec.startMs + spec.seconds * 1000L
+    SectionTitle("Bagian lagu", if (spec.durationMs > 0) "${formatDuration(spec.startMs)} sampai ${formatDuration(end)}" else "Panjang klip dalam detik")
+    Chips(Lengths, spec.seconds, { "$it detik" }) { vm.part(seconds = it); vm.listen() }
+    val room = spec.durationMs - spec.seconds * 1000L
+    if (room > 0) Slider(
+        spec.startMs.toFloat().coerceIn(0f, room.toFloat()), { vm.part(startMs = it.toLong()) }, Modifier.padding(horizontal = 20.dp).semantics { contentDescription = "Mulai bagian lagu" },
+        valueRange = 0f..room.toFloat(), onValueChangeFinished = vm::listen,
+    )
+    if (position != null) TextButton({ vm.part(startMs = position()); vm.listen() }, Modifier.padding(horizontal = 8.dp)) { Text("Mulai dari yang sedang terdengar") }
+}
+
+@Composable
+private fun LyricsSection(state: StudioState, vm: StudioVm) {
+    val app = LocalContext.current.app
+    val spec = state.spec
+    var picking by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    SectionTitle("Lirik di foto")
+    OutlinedTextField(
+        state.words, vm::write, Modifier.fillMaxWidth().padding(horizontal = 20.dp), label = { Text("Lirik bagian ini") }, maxLines = 6,
+        supportingText = { Text(if (state.song.timed) "Mengikuti waktu lagu. Geser bagian lagu untuk baris lain" else "Satu baris per kalimat, tampil bergantian selama ${spec.seconds} detik") },
+    )
+    FlowRow(Modifier.padding(horizontal = 8.dp)) {
+        if (state.song.isNotEmpty() && !state.song.timed) TextButton({ picking = true }) { Text("Pilih baris dari lirik") }
+        if (state.track != null) TextButton({ editing = true }) { Text(if (state.song.isEmpty()) "Tempel lirik lengkap" else "Ubah lirik lengkap") }
+    }
+    if (spec.lyrics.isNotEmpty()) {
+        Chips(LyricStyle.entries, spec.lyricStyle, { it.label }) { l -> vm.edit { it.copy(lyricStyle = l) } }
+        Adjust("Tinggi lirik", spec.lyricY, 0.1f..0.9f) { v -> vm.edit { it.copy(lyricY = v) } }
+    }
+    val track = state.track
+    if (editing && track != null) {
+        val text = if (state.song.timed) state.song.toLrc() else state.song.joinToString("\n") { it.text }
+        LyricsEditor(track, text, { editing = false }) { v -> app.scope.launch { app.library.saveLyrics(track, v); vm.loadLyrics() } }
+    }
+    if (picking) LinePicker(state.song.map { it.text }, { picking = false }) { vm.write(it.joinToString("\n")) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LinePicker(lines: List<String>, onClose: () -> Unit, onDone: (List<String>) -> Unit) {
+    var on by remember { mutableStateOf(emptySet<Int>()) }
+    ModalBottomSheet(onClose) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Pilih baris", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Button({ onDone(on.sorted().map { lines[it] }); onClose() }, enabled = on.isNotEmpty()) { Text("Pakai ${on.size} baris") }
+        }
+        LazyColumn {
+            items(lines.size) { i ->
+                Row(
+                    Modifier.fillMaxWidth().toggleable(i in on, enabled = i in on || on.size < 6, role = Role.Checkbox) { on = if (it) on + i else on - i }.heightIn(min = 52.dp).padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { Checkbox(i in on, null, enabled = i in on || on.size < 6); Text(lines[i], Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge) }
+            }
+            item { Spacer(Modifier.navigationBarsPadding().height(16.dp)) }
+        }
+    }
+}
+
 private val Swatches = listOf(
     "Kunyit" to 0xFFF2B84B, "Putih" to 0xFFFFFFFF, "Krem" to 0xFFE8D9B5, "Bata" to 0xFFD9542B, "Merah muda" to 0xFFFF5C8A,
     "Hijau" to 0xFF5BD68A, "Toska" to 0xFF38E1D6, "Biru" to 0xFF4DA3FF, "Hitam" to 0xFF171717,
@@ -309,6 +447,7 @@ private fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<
 @Composable
 private fun Preview(renderer: StudioRenderer, spec: StudioSpec, moving: Boolean, vm: StudioVm) {
     var seconds by remember { mutableFloatStateOf(1.6f) }
+    val length by rememberUpdatedState(spec.seconds)
     val lifecycle = LocalLifecycleOwner.current
     if (moving) LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -316,7 +455,7 @@ private fun Preview(renderer: StudioRenderer, spec: StudioSpec, moving: Boolean,
             while (true) withFrameNanos { now ->
                 // 30 pictures a second look the same as the export and cost half of 60.
                 if (now - last >= 32_000_000) {
-                    if (last != 0L) seconds = (seconds + ((now - last) / 1e9f).coerceAtMost(0.1f)) % LOOP_SECONDS
+                    if (last != 0L) seconds = (seconds + ((now - last) / 1e9f).coerceAtMost(0.1f)) % length
                     last = now
                 }
             }
@@ -345,7 +484,7 @@ private fun ExportSection(state: StudioState, vm: StudioVm) {
     val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.saveTo(uri, format)
     }
-    SectionTitle("Simpan", if (format == Format.MP4) "Video 8 detik tanpa suara. Tambahkan lagunya di Instagram atau WhatsApp" else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}")
+    SectionTitle("Simpan", if (format == Format.MP4) "Video ${state.spec.seconds} detik tanpa suara. Tambahkan lagunya di Instagram atau WhatsApp" else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}")
     Chips(Format.entries, format, { it.label }) { format = it }
     val progress = state.exporting
     if (progress != null) Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {

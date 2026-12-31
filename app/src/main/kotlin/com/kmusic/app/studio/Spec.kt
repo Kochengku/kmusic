@@ -1,10 +1,17 @@
 package com.kmusic.app.studio
 
+import com.kmusic.app.data.LyricLine
 import com.kmusic.app.R
 
-/** Everything moves in whole cycles of this length, so the exported video loops without a jump. */
-const val LOOP_SECONDS = 8f
 const val FPS = 30
+
+/** How long a clip may be. Everything moves in whole cycles of this length, so the video loops without a jump. */
+val Lengths = listOf(5, 8, 15)
+
+enum class LyricStyle(val label: String) { LINE("Per baris"), KARAOKE("Karaoke"), STACK("Bertumpuk") }
+
+/** A tone laid over the photo. */
+enum class Look(val label: String) { NONE("Asli"), MONO("Hitam putih"), WARM("Hangat"), COOL("Dingin"), FADED("Pudar") }
 
 enum class Effect(val label: String) {
     GLOW("Cahaya"), PULSE("Ikut irama"), PARTICLES("Partikel"), PARALLAX("Paralaks"), TILT("Rotasi 3D"),
@@ -25,6 +32,8 @@ enum class Template(val label: String, val font: StudioFont, val accent: Int, va
     MINIMAL("Minimalist", StudioFont.JAKARTA, 0xFF171717.toInt(), setOf(Effect.WAVEFORM)),
     ALBUM_3D("3D Album Frame", StudioFont.JAKARTA, 0xFFF2B84B.toInt(), setOf(Effect.TILT, Effect.REFLECTION, Effect.PARALLAX, Effect.PULSE)),
     CINEMATIC("Cinematic Music", StudioFont.SERIF, 0xFFE8D9B5.toInt(), setOf(Effect.PARALLAX, Effect.PARTICLES)),
+    VINYL("Piringan Hitam", StudioFont.RIGHTEOUS, 0xFFF2B84B.toInt(), setOf(Effect.GRADIENT, Effect.PULSE, Effect.EQUALIZER)),
+    LYRICS("Kartu Lirik", StudioFont.JAKARTA, 0xFFFF5C8A.toInt(), setOf(Effect.GRADIENT, Effect.PARALLAX, Effect.WAVEFORM)),
 }
 
 enum class Shape(val label: String, val width: Int, val height: Int) {
@@ -45,6 +54,14 @@ data class StudioSpec(
     val textY: Float = 0f, // -1..1, moves the text block
     val durationMs: Long = 0,
     val bpm: Float = 0f,
+    val seconds: Int = 8,
+    /** Where in the song the clip starts. */
+    val startMs: Long = 0,
+    /** Counted from the start of the clip. */
+    val lyrics: List<LyricLine> = emptyList(),
+    val lyricStyle: LyricStyle = LyricStyle.LINE,
+    val lyricY: Float = 0.5f, // 0..1 of the page height
+    val look: Look = Look.NONE,
 ) {
     /** A new template brings its own font, colour and effects; photo, text and positions stay. */
     fun with(t: Template) = copy(template = t, font = t.font, accent = t.accent, effects = t.effects)

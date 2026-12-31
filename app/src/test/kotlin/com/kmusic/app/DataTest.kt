@@ -1,5 +1,8 @@
 package com.kmusic.app
 
+import com.kmusic.app.studio.stillAt
+import com.kmusic.app.studio.StudioSpec
+import com.kmusic.app.player.Videos
 import com.kmusic.app.data.*
 import com.kmusic.app.studio.normalise
 import org.json.JSONObject
@@ -106,6 +109,62 @@ class DataTest {
         assertTrue(youtubeError(429, "").quota)
         assertFalse(youtubeError(403, reason("accessNotConfigured")).quota)
         assertTrue(youtubeError(500, "<html>").message!!.contains("500"))
+    }
+
+    @Test fun videosBecomeSongsAndBack() {
+        val song = Video("aaaaaaaaaaa", "Kangen", "Dewa 19 - Topic", "https://i.ytimg.com/m.jpg", 300_000)
+        val clip = Video("bbbbbbbbbbb", "Dewa 19 - Kangen (Official Video) | Aquarius", "Aquarius", "https://i.ytimg.com/n.jpg", 310_000)
+        assertTrue(song.coverOnly && !clip.coverOnly)
+        assertEquals("Dewa 19", song.toTrack().artist)
+        listOf(song, clip).forEach { assertEquals(it, it.toTrack().toVideo()) }
+        assertFalse("our own player must never take it", isPlayableUrl(song.toTrack().streamUrl))
+        assertEquals("Dewa 19 - Kangen", songName(clip.title))
+        assertEquals("Intro (Live)".substringBefore(" ("), songName("Intro (Live)"))
+        assertEquals("(Official Video)", songName("(Official Video)"))
+    }
+
+    @Test fun videoQueue() {
+        val list = listOf("a", "b", "c").map { Video(it, it, "Kanal", "", 1000) }
+        val said = mutableListOf<String>()
+        val noted = mutableListOf<String>()
+        val v = Videos({ said += it }) { noted += it.title }
+        v.play(list, list[1])
+        assertTrue(v.open && v.now == list[1])
+        v.onState(3); v.onState(1); v.onState(2); v.onState(1)
+        assertEquals(listOf("b"), noted) // a pause does not count as a second play
+        v.onState(0)
+        assertEquals(list[2], v.now)
+        val turn = v.turn
+        v.onState(0) // the end of the list
+        assertEquals(turn, v.turn)
+        v.cycleRepeat(); v.next()
+        assertEquals(list[0], v.now)
+        v.onError(150)
+        assertEquals(list[1], v.now)
+        assertEquals(1, said.size)
+        v.add(Video("d", "d", "Kanal", ""), next = true)
+        assertEquals("d", v.queue[2].id)
+        v.close()
+        assertNull(v.now)
+        v.onState(1) // a late report of the player that is gone
+        assertEquals(1, noted.size)
+    }
+
+    @Test fun lyrics() {
+        val song = parseLyrics("[ar:Seseorang]\n[00:10.50]Satu\n[00:12]Dua\n[01:00.00][00:20.5]Ulang\n[00:15.00]\n[Chorus]")
+        assertEquals(listOf(10_500L to "Satu", 12_000L to "Dua", 15_000L to "", 20_500L to "Ulang", 60_000L to "Ulang"), song.map { it.at to it.text })
+        assertTrue(song.timed)
+        assertEquals(song, parseLyrics(song.toLrc()))
+        val plain = parseLyrics("[Verse 1]\nSatu\n\n Dua ")
+        assertEquals(listOf("Satu", "Dua"), plain.map { it.text })
+        assertFalse(plain.timed || emptyList<LyricLine>().timed)
+        // Starts in the middle of "Dua" and ends before "Ulang".
+        assertEquals(listOf(LyricLine(0, "Dua"), LyricLine(2_000, "")), clipLines(song, 13_000, 5_000))
+        assertEquals(listOf(LyricLine(2_500, "Satu"), LyricLine(4_000, "Dua"), LyricLine(7_000, "")), clipLines(song, 8_000, 8_000))
+        assertEquals(emptyList<LyricLine>(), clipLines(song, 0, 5_000))
+        assertEquals(listOf(0L, 4_000L), spread(listOf("a", "b"), 8_000).map { it.at })
+        assertEquals(emptyList<LyricLine>(), spread(emptyList(), 8_000))
+        assertEquals(1.25f, StudioSpec(lyrics = listOf(LyricLine(0, ""), LyricLine(500, "a"), LyricLine(2_000, "b"))).stillAt(), 0.001f)
     }
 
     @Test fun envelopeIsScaled() {

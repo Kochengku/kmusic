@@ -1,5 +1,6 @@
 package com.kmusic.app.ui
 
+import com.kmusic.app.data.Kind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -154,7 +155,7 @@ fun SearchScreen() {
                 ScreenTitle("Cari")
                 OutlinedTextField(
                     text, { text = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), singleLine = true, shape = CardShape,
-                    label = { Text("Lagu, artis, album, atau tautan YouTube") },
+                    label = { Text("Lagu, artis, album, atau tautan") },
                     leadingIcon = { Glyph(R.drawable.ic_search, null) },
                     trailingIcon = { if (text.isNotEmpty()) Tap(R.drawable.ic_close, "Hapus teks") { text = "" } },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { submit(text) },
@@ -173,35 +174,38 @@ fun SearchScreen() {
                 }
             }
             if (pasted != null) item(key = "pasted") {
-                Notice(R.drawable.ic_play_arrow_fill, pasted.title, "Diputar dengan pemutar resmi YouTube dan berhenti saat aplikasi ditutup.", "Putar") {
+                Notice(R.drawable.ic_play_arrow_fill, pasted.title, "Diputar di pemutar resminya.", "Putar") {
                     watch(listOf(pasted), pasted)
                 }
             }
             if (only && pasted == null) {
                 item(key = "yt-head") {
-                    SectionTitle(if (ready) "Hasil dari YouTube" else "YouTube") { YouTubeMark(Modifier.padding(end = 12.dp)) }
+                    SectionTitle("Lagu populer") { YouTubeMark(Modifier.padding(end = 12.dp)) }
                     if (prefs?.youtubeAgreed == false) YouTubeConsent()
                     else if (!ready) YouTubeKeyHint()
                     else if (state.query.isNotEmpty()) Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val lists = (feed.ask as? VideoAsk.Search)?.playlists == true
-                        FilterChip(!lists, { vm.videos.load(VideoAsk.Search(state.query)) }, { Text("Video") })
-                        FilterChip(lists, { vm.videos.load(VideoAsk.Search(state.query, playlists = true)) }, { Text("Playlist publik") })
+                        val kind = (feed.ask as? VideoAsk.Search)?.kind
+                        for ((k, name) in listOf(Kind.SONGS to "Lagu", Kind.VIDEOS to "Video", Kind.PLAYLISTS to "Playlist publik"))
+                            FilterChip(kind == k, { vm.videos.load(VideoAsk.Search(state.query, k)) }, { Text(name) })
                     }
-                    if (ready) TextButton({ actions.go("youtube") }, Modifier.padding(horizontal = 8.dp)) { Text("Trending musik dan jelajahi YouTube") }
+                    if (ready) TextButton({ actions.go("youtube") }, Modifier.padding(horizontal = 8.dp)) { Text("Trending dan jelajahi") }
                 }
                 videos(feed, vm.videos, state.query)
             }
             if (filter == null && youtube && state.query.isNotEmpty() && pasted == null) {
                 item(key = "yt-head") {
-                    SectionTitle("Hasil dari YouTube", if (feed.ask == null) "Lagu populer di pemutar resmi" else "") { YouTubeMark(Modifier.padding(end = 12.dp)) }
-                    if (feed.ask == null) TextButton({ filter = Source.YOUTUBE }, Modifier.padding(horizontal = 8.dp)) { Text("Cari \"${state.query}\" di YouTube") }
+                    SectionTitle("Lagu populer") { YouTubeMark(Modifier.padding(end = 12.dp)) }
+                    if (feed.ask == null) TextButton({ filter = Source.YOUTUBE }, Modifier.padding(horizontal = 8.dp)) { Text("Cari \"${state.query}\" di lagu populer") }
                 }
                 videos(feed, vm.videos, state.query, limit = 5)
                 if (feed.videos.size > 5) item(key = "yt-all") {
-                    TextButton({ filter = Source.YOUTUBE }, Modifier.padding(horizontal = 8.dp)) { Text("Semua hasil YouTube") }
+                    TextButton({ filter = Source.YOUTUBE }, Modifier.padding(horizontal = 8.dp)) { Text("Semua lagu populer") }
                 }
             }
-            shown.forEach { (source, answer) ->
+            // A source that is down is no reason to alarm anyone while others have songs.
+            val broken = shown.filterValues { it.error != null }.keys
+            val enough = filter == null && (tracks.isNotEmpty() || feed.videos.isNotEmpty())
+            if (!enough) shown.forEach { (source, answer) ->
                 if (answer.error != null) item(key = "e$source") {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -227,6 +231,12 @@ fun SearchScreen() {
             }
             if (tracks.isNotEmpty()) item(key = "songs") { SectionTitle("Lagu", "Tetap berbunyi saat layar mati") }
             itemsIndexed(tracks, { _, t -> t.key }) { i, t -> TrackRow(t) { actions.link.play(tracks, i) } }
+            if (enough && broken.isNotEmpty()) item(key = "broken") {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Belum menjawab: ${broken.joinToString { it.label }}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton({ broken.forEach(vm::retry) }) { Text("Coba lagi") }
+                }
+            }
             if (loading) item(key = "loading") { LoadingRows(if (tracks.isEmpty()) 6 else 2) }
             else if (tracks.isNotEmpty()) item(key = "more") { LaunchedEffect(tracks.size, filter) { vm.more(filter) } }
             else if (!only && shown.isNotEmpty() && albums.isEmpty() && artists.isEmpty() && shown.values.all { it.error == null }) item(key = "none") {

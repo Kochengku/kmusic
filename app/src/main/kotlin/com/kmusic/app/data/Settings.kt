@@ -1,5 +1,6 @@
 package com.kmusic.app.data
 
+import androidx.datastore.preferences.core.longPreferencesKey
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -30,6 +31,8 @@ data class Prefs(
     val youtubeAgreed: Boolean = false,
     /** The first page has been answered. */
     val welcomed: Boolean = false,
+    /** When the saved videos were last read anew. */
+    val videosAt: Long = 0,
 ) {
     val calm get() = reduceMotion || batterySaver
     val streamHigh get() = highQuality && !batterySaver
@@ -48,6 +51,7 @@ class Settings(private val context: Context) {
         val YOUTUBE_KEY = stringPreferencesKey("youtube_key")
         val YOUTUBE_AGREED = booleanPreferencesKey("youtube_agreed")
         val WELCOMED = booleanPreferencesKey("welcomed")
+        val VIDEOS_AT = longPreferencesKey("videos_at")
     }
 
     val flow: Flow<Prefs> = context.store.data.map { p ->
@@ -63,6 +67,7 @@ class Settings(private val context: Context) {
             youtubeKey = p[YOUTUBE_KEY].orEmpty(),
             youtubeAgreed = p[YOUTUBE_AGREED] ?: false,
             welcomed = p[WELCOMED] ?: false,
+            videosAt = p[VIDEOS_AT] ?: 0,
         )
     }
         // DataStore holds a lock in its caller's thread during the first read. Started from the main thread,
