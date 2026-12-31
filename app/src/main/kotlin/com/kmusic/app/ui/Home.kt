@@ -23,9 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,6 +63,25 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import com.kmusic.app.data.Video
+import com.kmusic.app.data.VideoAsk
+import kotlin.math.abs
+import kotlin.math.sin
 import java.util.Calendar
 
 val Genres = listOf("Electronic", "Hip-Hop/Rap", "Lo-Fi", "House", "R&B/Soul", "Pop", "Rock", "Jazz", "Ambient", "Acoustic")
@@ -78,8 +95,10 @@ data class HomeState(
     val playlists: List<Album>? = null,
     val discover: List<Track>? = null,
     val newIndonesia: List<Album>? = null,
+    /** Charts of YouTube by country. Empty without a key or without the user's consent. */
+    val charts: Map<String, List<Video>> = emptyMap(),
 ) {
-    val offline get() = listOf(indonesia, global, fresh, artists, playlists, discover, newIndonesia).all { it != null && it.isEmpty() }
+    val offline get() = listOf(indonesia, global, fresh, artists, playlists, discover, newIndonesia).all { it != null && it.isEmpty() } && charts.isEmpty()
 }
 
 class HomeVm(private val library: Library, private val prefs: StateFlow<Prefs?>) : ViewModel() {
@@ -92,8 +111,24 @@ class HomeVm(private val library: Library, private val prefs: StateFlow<Prefs?>)
     init {
         val disabled = prefs.filterNotNull().map { it.disabled }.distinctUntilChanged()
         viewModelScope.launch {
+            // Saying yes to YouTube on the first page fills the charts at once.
+            val videos = prefs.filterNotNull().map { it.youtubeAgreed && it.hasYouTubeKey() && Source.YOUTUBE.name !in it.disabled }.distinctUntilChanged()
+            combine(videos, tries) { on, _ -> on }.collectLatest { on ->
+                state.update { it.copy(charts = emptyMap()) }
+                // One unit of 10,000 a day each, and the answers are kept for a day.
+                if (on) coroutineScope {
+                    listOf("ID", "KR", "US").forEach { region ->
+                        launch {
+                            val list = attempt { library.youtube.load(VideoAsk.Trending(region), "").videos }.getOrDefault(emptyList())
+                            if (list.isNotEmpty()) state.update { it.copy(charts = it.charts + (region to list)) }
+                        }
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
             combine(disabled, tries) { off, _ -> off }.collectLatest { off ->
-                state.value = HomeState()
+                state.update { HomeState(charts = it.charts) }
                 var wait = 1_000L
                 while (true) {
                     load(off)
@@ -122,7 +157,7 @@ class HomeVm(private val library: Library, private val prefs: StateFlow<Prefs?>)
             state.update { it.put(list) }
         }
         part(Source.ARCHIVE, { library.archive.trendingIndonesia() }) { copy(indonesia = it) }
-        part(Source.AUDIUS, { library.audius.trending() }) { copy(global = it) }
+        part(Source.AUDIUS, { library.audius.songs() }) { copy(global = it) }
         part(Source.AUDIUS, { library.audius.latest() }) { copy(fresh = it) }
         part(Source.AUDIUS, { library.audius.topArtists() }) { copy(artists = it) }
         part(Source.AUDIUS, { library.audius.trendingPlaylists() }) { copy(playlists = it) }
@@ -149,75 +184,146 @@ fun HomeScreen() {
     val recent by vm.recent.collectAsStateWithLifecycle(emptyList())
     val actions = LocalActions.current
     val youtube = Source.YOUTUBE.name !in app.prefs.collectAsStateWithLifecycle().value?.disabled.orEmpty()
+    val list = rememberLazyListState()
+    val playing = LocalIsPlaying.current
+    val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val art = recent.firstOrNull()?.artwork.orEmpty()
+    val cover = coverColor(art)
 
-    LazyColumn(Modifier.fillMaxSize().padding(sideInsets()), contentPadding = screenPadding()) {
-        item(key = "top") {
-            ScreenTitle(remember { greeting() })
-            Row(
-                Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().height(52.dp).clip(CardShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .clickable(onClickLabel = "Buka pencarian") { actions.go("search") }.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Glyph(R.drawable.ic_search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-                Text("Cari lagu, artis, atau album", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+    Box(Modifier.fillMaxSize()) {
+        // The light at the top takes the colours of the last song and scrolls away with the page.
+        Aurora(
+            if (art.isEmpty()) Sunset else cover.family(), MaterialTheme.colorScheme.background,
+            Modifier.fillMaxWidth().height(440.dp).graphicsLayer {
+                translationY = if (list.firstVisibleItemIndex == 0) -list.firstVisibleItemScrollOffset * 0.6f else -size.height
+            },
+            if (light) 0.55f else 0.85f, running = playing || !list.canScrollBackward,
+        )
+        LazyColumn(Modifier.fillMaxSize().padding(sideInsets()), list, contentPadding = screenPadding()) {
+            item(key = "top") {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(remember { greeting() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Mau dengar apa?", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+                    }
+                    Logo(Modifier.size(34.dp), dancing = playing, brush = SolidColor(MaterialTheme.colorScheme.onBackground))
+                }
+                val source = remember { MutableInteractionSource() }
+                Row(
+                    Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp).fillMaxWidth().press(source, 0.97f).height(56.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .clickable(source, LocalIndication.current, onClickLabel = "Buka pencarian") { actions.go("search") }.padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Glyph(R.drawable.ic_search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Cari lagu, artis, atau album", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                }
             }
-        }
-        if (recent.isNotEmpty()) item(key = "recent") {
-            SectionTitle("Baru diputar")
-            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                recent.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { track -> RecentTile(track, Modifier.weight(1f)) { actions.link.play(recent, recent.indexOf(track)) } }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+            val top = state.charts["ID"]
+            if (top != null) item(key = "chart") { Chart(top) }
+            if (recent.isNotEmpty()) item(key = "recent") {
+                SectionTitle("Baru diputar")
+                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    recent.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { track -> RecentTile(track, Modifier.weight(1f)) { actions.link.play(recent, recent.indexOf(track)) } }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
-        }
-        if (state.offline) {
-            item(key = "offline") {
-                Notice(
-                    R.drawable.ic_cloud_off, "Musik belum bisa dimuat",
-                    "Sumber musik tidak menjawab atau dimatikan di Pengaturan. Lagu lokal tetap bisa diputar dari Koleksi.", "Coba lagi", vm::retry,
-                )
-            }
-        } else {
-            albums("Trending Indonesia", "Netlabel yang paling banyak diunduh minggu ini", state.indonesia, 184.dp)
-            ranking(state.global)
-        }
-        item(key = "studio") { StudioCard { actions.go("studio") } }
-        if (youtube) item(key = "youtube") {
-            Row(
-                Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp).fillMaxWidth().heightIn(min = 72.dp).clip(CardShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable { actions.go("youtube") }.padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                YouTubeMark()
-                Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                    Text("Musik di YouTube", style = MaterialTheme.typography.titleMedium)
-                    Text("Video musik yang sedang trending", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            clips("Hits dunia", state.charts["US"])
+            clips("K-pop yang sedang naik", state.charts["KR"])
+            if (state.offline) {
+                item(key = "offline") {
+                    Notice(
+                        R.drawable.ic_cloud_off, "Musik belum bisa dimuat",
+                        "Sumber musik tidak menjawab atau dimatikan di Pengaturan. Lagu lokal tetap bisa diputar dari Koleksi.", "Coba lagi", vm::retry,
+                    )
                 }
-                Glyph(R.drawable.ic_chevron_right, null, tint = MaterialTheme.colorScheme.outline, size = 20.dp)
+            } else ranking(state.global)
+            if (youtube) item(key = "youtube") {
+                val source = remember { MutableInteractionSource() }
+                Row(
+                    Modifier.padding(start = 20.dp, end = 20.dp, top = 32.dp).fillMaxWidth().press(source, 0.97f).heightIn(min = 76.dp).clip(CardShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(source, LocalIndication.current) { actions.go("youtube") }
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    YouTubeMark()
+                    Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                        Text("Musik di YouTube", style = MaterialTheme.typography.titleMedium)
+                        Text("Trending, dangdut, K-pop, dan playlist", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Glyph(R.drawable.ic_chevron_right, null, tint = MaterialTheme.colorScheme.outline, size = 20.dp)
+                }
             }
-        }
-        if (forYou.isNotEmpty()) tracks("Untukmu", "Karena kamu sering memutar $genre", forYou)
-        if (!state.offline) {
-            tracks("Rilisan baru", "Baru diunggah artis di Audius", state.fresh)
-            artists(state.artists)
-            albums("Playlist populer", "", state.playlists, 148.dp)
-        }
-        item(key = "genres") {
-            SectionTitle("Jelajahi musik")
-            LazyRow(contentPadding = Edge, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(Genres) { g -> AssistChip({ actions.go("genre?name=${android.net.Uri.encode(g)}") }, { Text(g) }) }
+            if (forYou.isNotEmpty()) tracks("Untukmu", "Karena kamu sering memutar $genre", forYou)
+            if (!state.offline) {
+                albums("Indie Indonesia", "Rilisan bebas yang paling banyak diunduh minggu ini", state.indonesia, 192.dp)
+                tracks("Rilisan baru", "Baru diunggah artis di Audius", state.fresh)
             }
-        }
-        if (!state.offline) {
-            tracks("Belum banyak didengar", "Artis yang sedang naik", state.discover)
-            albums("Rilisan netlabel Indonesia", "Terbaru di Internet Archive", state.newIndonesia, 148.dp)
+            item(key = "studio") { StudioCard { actions.go("studio") } }
+            if (!state.offline) {
+                artists(state.artists)
+                albums("Playlist populer", "", state.playlists, 156.dp)
+            }
+            item(key = "genres") {
+                SectionTitle("Jelajahi musik")
+                LazyRow(contentPadding = Edge, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(Genres) { i, g -> GenreCard(g, i) { actions.go("genre?name=${android.net.Uri.encode(g)}") } }
+                }
+            }
+            if (!state.offline) {
+                tracks("Belum banyak didengar", "Artis yang sedang naik", state.discover)
+                albums("Rilisan netlabel Indonesia", "Terbaru di Internet Archive", state.newIndonesia, 156.dp)
+            }
         }
     }
+}
+
+/** The chart as large cards; the ones beside the middle step back. */
+@Composable
+private fun Chart(list: List<Video>) {
+    val watch = rememberWatch()
+    val pager = rememberPagerState { minOf(list.size, 10) }
+    SectionTitle("Trending Indonesia", "Musik yang paling ramai di YouTube hari ini") { YouTubeMark(Modifier.padding(end = 12.dp)) }
+    HorizontalPager(pager, contentPadding = PaddingValues(start = 16.dp, end = 48.dp), pageSpacing = 4.dp, key = { list[it].id }) { page ->
+        val video = list[page]
+        VideoCard(
+            video,
+            Modifier.graphicsLayer {
+                val away = abs(pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                scaleX = 1f - 0.07f * away; scaleY = scaleX; alpha = 1f - 0.35f * away
+            },
+            large = true, rank = page + 1,
+        ) { watch(list, video) }
+    }
+}
+
+private fun LazyListScope.clips(title: String, list: List<Video>?) {
+    if (list == null) return
+    item(key = title) {
+        val watch = rememberWatch()
+        SectionTitle(title) { YouTubeMark(Modifier.padding(end = 12.dp)) }
+        LazyRow(contentPadding = Edge, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            itemsIndexed(list, { _, v -> v.id }) { i, v -> VideoCard(v, Modifier.rise(i).width(232.dp)) { watch(list, v) } }
+        }
+    }
+}
+
+@Composable
+private fun GenreCard(name: String, index: Int, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val hue = index * 41f % 360f
+    Box(
+        Modifier.rise(index).size(132.dp, 84.dp).press(source).clip(CardShape)
+            .background(Brush.linearGradient(listOf(Color.hsl(hue, 0.62f, 0.42f), Color.hsl((hue + 40f) % 360f, 0.60f, 0.26f))))
+            .clickable(source, LocalIndication.current, onClick = onClick).padding(14.dp),
+        contentAlignment = Alignment.BottomStart,
+    ) { Text(name, color = Color.White, style = MaterialTheme.typography.titleSmall) }
 }
 
 private fun LazyListScope.albums(title: String, note: String, list: List<Album>?, width: androidx.compose.ui.unit.Dp) {
@@ -226,7 +332,7 @@ private fun LazyListScope.albums(title: String, note: String, list: List<Album>?
         val actions = LocalActions.current
         SectionTitle(title, note)
         if (list == null) LoadingCards() else LazyRow(contentPadding = Edge, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(list, { it.id }) { CoverCard(it.title, it.subtitle, it.artwork, it.id, width) { actions.album(it) } }
+            itemsIndexed(list, { _, a -> a.id }) { i, a -> Box(Modifier.rise(i)) { CoverCard(a.title, a.subtitle, a.artwork, a.id, width) { actions.album(a) } } }
         }
     }
 }
@@ -237,7 +343,7 @@ private fun LazyListScope.tracks(title: String, note: String, list: List<Track>?
         val actions = LocalActions.current
         SectionTitle(title, note)
         if (list == null) LoadingCards() else LazyRow(contentPadding = Edge, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            itemsIndexed(list, { _, t -> t.key }) { i, t -> CoverCard(t.title, t.artist, t.artwork, t.key) { actions.link.play(list, i) } }
+            itemsIndexed(list, { _, t -> t.key }) { i, t -> Box(Modifier.rise(i)) { CoverCard(t.title, t.artist, t.artwork, t.key) { actions.link.play(list, i) } } }
         }
     }
 }
@@ -248,7 +354,7 @@ private fun LazyListScope.artists(list: List<Artist>?) {
         val actions = LocalActions.current
         SectionTitle("Artis populer")
         if (list == null) LoadingCards() else LazyRow(contentPadding = Edge, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(list, { it.id }) { CoverCard(it.name, "", it.artwork, it.id, 108.dp, round = true) { actions.artist(it) } }
+            itemsIndexed(list, { _, a -> a.id }) { i, a -> Box(Modifier.rise(i)) { CoverCard(a.name, "", a.artwork, a.id, 116.dp, round = true) { actions.artist(a) } } }
         }
     }
 }
@@ -257,8 +363,8 @@ private fun LazyListScope.ranking(list: List<Track>?) {
     if (list?.isEmpty() == true) return
     item(key = "global") {
         val actions = LocalActions.current
-        SectionTitle("Trending global", "Paling banyak diputar di Audius minggu ini")
-        if (list == null) LoadingRows(4) else LazyHorizontalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().height(256.dp)) {
+        SectionTitle("Trending global", "Lagu utuh dari Audius, bisa diputar saat layar mati")
+        if (list == null) LoadingRows(4) else LazyHorizontalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().height(272.dp)) {
             itemsIndexed(list, { _, t -> t.key }) { i, t ->
                 TrackRow(t, Modifier.width(332.dp), number = i + 1, showSource = false) { actions.link.play(list, i) }
             }
@@ -267,40 +373,44 @@ private fun LazyListScope.ranking(list: List<Track>?) {
 }
 
 @Composable
-private fun RecentTile(track: Track, modifier: Modifier, onClick: () -> Unit) = Row(
-    modifier.height(56.dp).clip(CoverShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        .clickable(onClickLabel = "Putar", onClick = onClick),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    Cover(track.artwork, track.key, Modifier.size(56.dp))
-    Text(
-        track.title, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.labelMedium,
-        maxLines = 2, overflow = TextOverflow.Ellipsis,
-    )
-    if (LocalPlayingKey.current == track.key) Equalizer(LocalIsPlaying.current, Modifier.padding(end = 10.dp))
+private fun RecentTile(track: Track, modifier: Modifier, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Row(
+        modifier.press(source).height(60.dp).clip(CoverShape).background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f))
+            .clickable(source, LocalIndication.current, onClickLabel = "Putar", onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(track.artwork, track.key, Modifier.size(60.dp))
+        Text(
+            track.title, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.labelMedium,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        if (LocalPlayingKey.current == track.key) Equalizer(LocalIsPlaying.current, Modifier.padding(end = 10.dp))
+    }
 }
 
 @Composable
 private fun StudioCard(onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val time by rememberClock()
     Row(
-        Modifier.padding(start = 20.dp, end = 20.dp, top = 32.dp).fillMaxWidth().heightIn(min = 116.dp).height(IntrinsicSize.Min).clip(CardShape)
-            .background(colors.primaryContainer).clickable(onClick = onClick),
+        Modifier.padding(start = 20.dp, end = 20.dp, top = 32.dp).fillMaxWidth().press(source, 0.97f).heightIn(min = 128.dp).height(IntrinsicSize.Min).clip(CardShape)
+            .background(Brush.linearGradient(listOf(Color(0xFF8E1562), Color(0xFFB9203B)))).clickable(source, LocalIndication.current, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(20.dp)) {
-            Text("Buat foto musik", style = MaterialTheme.typography.titleLarge, color = colors.onPrimaryContainer)
-            Text("Fotomu, lagumu, delapan bingkai", style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
+            Text("Buat foto musik", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text("Fotomu, lagumu, delapan bingkai", style = MaterialTheme.typography.bodyMedium, color = Color.White)
         }
-        // A small framed picture with bars, the thing the Studio makes.
-        Canvas(Modifier.width(96.dp).fillMaxHeight().padding(end = 20.dp, top = 14.dp, bottom = 14.dp)) {
-            drawRoundRect(colors.onPrimaryContainer.copy(alpha = 0.16f), cornerRadius = CornerRadius(10.dp.toPx()))
-            val p = 8.dp.toPx()
-            drawRoundRect(colors.primary.copy(alpha = 0.55f), Offset(p, p), Size(size.width - 2 * p, size.height * 0.56f), CornerRadius(6.dp.toPx()))
+        // A small framed picture with moving bars, the thing the Studio makes.
+        Canvas(Modifier.width(108.dp).fillMaxHeight().padding(end = 20.dp, top = 14.dp, bottom = 14.dp).graphicsLayer { rotationZ = 5f }) {
+            drawRoundRect(Color.White.copy(alpha = 0.94f), cornerRadius = CornerRadius(12.dp.toPx()))
+            val p = 7.dp.toPx()
+            drawRoundRect(Brush.linearGradient(Sunset), Offset(p, p), Size(size.width - 2 * p, size.height * 0.60f), CornerRadius(7.dp.toPx()))
             val w = (size.width - 2 * p) / 13
-            floatArrayOf(0.4f, 0.8f, 0.55f, 1f, 0.7f, 0.45f, 0.25f).forEachIndexed { i, v ->
-                val bar = size.height * 0.2f * v
-                drawRoundRect(colors.primary, Offset(p + i * 2 * w, size.height - p - bar), Size(w, bar), CornerRadius(w / 2))
+            for (i in 0..6) {
+                val bar = size.height * 0.2f * (0.55f + 0.4f * sin(time * 4f + i * 1.1f))
+                drawRoundRect(Color(0xFFB9203B), Offset(p + i * 2 * w, size.height - p - bar), Size(w, bar), CornerRadius(w / 2))
             }
         }
     }

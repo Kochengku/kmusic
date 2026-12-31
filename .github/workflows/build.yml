@@ -44,6 +44,7 @@ jobs:
       - run: ./gradlew assembleDebug assembleRelease --stacktrace
         env:
           KMUSIC_YOUTUBE_KEY: ${{ secrets.KMUSIC_YOUTUBE_KEY }}
+          KMUSIC_JAMENDO_ID: ${{ secrets.KMUSIC_JAMENDO_ID }}
       - name: Collect
         run: |
           mkdir out

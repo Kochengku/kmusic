@@ -1,7 +1,6 @@
 package com.kmusic.app.ui
 
 import android.content.res.Configuration
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,14 +24,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,22 +41,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
 import com.kmusic.app.R
 import com.kmusic.app.app
 import com.kmusic.app.data.Artist
@@ -70,41 +57,60 @@ import com.kmusic.app.data.Track
 import com.kmusic.app.data.attempt
 import com.kmusic.app.data.formatDuration
 import com.kmusic.app.player.PlayerState
-import com.kmusic.app.studio.dominantColor
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 
-private val Neutral = Color(0xFF2A2A2D)
-
-/** The colour of the cover, once the cover is there. */
-@Composable
-private fun coverColor(url: String): Color {
-    val context = LocalContext.current
-    val color by produceState(Neutral, url) {
-        value = Neutral
-        if (url.isEmpty()) return@produceState
-        val request = ImageRequest.Builder(context).data(url).size(64).allowHardware(false).build()
-        val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return@produceState
-        value = Color(dominantColor(image.toBitmap()))
-    }
-    return animateColorAsState(color, label = "cover").value
-}
+private val Ink = Color(0xFF100D13)
+private val Quiet = Color(0xFFD5CBD5)
 
 @Composable
-fun NowPlaying(state: PlayerState, liked: Boolean, onClose: () -> Unit, onPlaylist: (Track) -> Unit) = KmusicTheme(dark = true) {
+fun NowPlaying(state: PlayerState, liked: Boolean, cover: Modifier, onClose: () -> Unit, onPlaylist: (Track) -> Unit) = KmusicTheme(dark = true) {
     val track = state.track ?: return@KmusicTheme
+    val link = LocalActions.current.link
     var queue by remember { mutableStateOf(false) }
-    val top = coverColor(track.artwork)
+    val tint = coverColor(track.artwork)
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val scope = rememberCoroutineScope()
+    val pull = remember { Animatable(0f) }
+    // Pulling the cover or the top row down closes the player; the page follows the finger.
+    val pullable = Modifier.draggable(
+        rememberDraggableState { d -> scope.launch { pull.snapTo((pull.value + d).coerceAtLeast(0f)) } }, Orientation.Vertical,
+        onDragStopped = { speed -> if (pull.value > 260f || speed > 1_600f) onClose() else pull.animateTo(0f, spring(0.7f, 380f)) },
+    )
     val art: @Composable (Modifier) -> Unit = { modifier ->
-        // The cover steps back a little while paused.
-        val scale by animateFloatAsState(if (state.playing) 1f else 0.94f, label = "art")
-        Cover(track.artwork, track.key, modifier.graphicsLayer { scaleX = scale; scaleY = scale }, CardShape)
+        // The cover breathes in with the music and steps back while paused.
+        val scale by animateFloatAsState(if (state.playing) 1f else 0.88f, spring(0.55f, 180f), label = "art")
+        Box(modifier.then(pullable).swipeSongs(link).graphicsLayer { scaleX = scale; scaleY = scale }) {
+            Cover(
+                track.artwork, track.key,
+                cover.fillMaxSize().shadow(28.dp, RoundedCornerShape(28.dp), ambientColor = tint, spotColor = tint), RoundedCornerShape(28.dp),
+            )
+        }
     }
     Box(
-        Modifier.fillMaxSize().background(Color(0xFF141415)).background(Brush.verticalGradient(listOf(top, Color(0xFF141415))))
-            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}, // touches stop here
+        Modifier.fillMaxSize().graphicsLayer {
+            translationY = pull.value
+            val u = (pull.value / size.height * 1.6f).coerceIn(0f, 1f)
+            scaleX = 1f - 0.08f * u; scaleY = scaleX
+            clip = u > 0f
+            shape = RoundedCornerShape(36.dp)
+        }.background(Ink)
+            .clickable(remember { MutableInteractionSource() }, null) {}, // touches stop here
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color(0xFFEDEDED)) {
+        Aurora(tint.family(), Ink, Modifier.fillMaxSize(), 0.95f, state.playing)
+        CompositionLocalProvider(LocalContentColor provides Color(0xFFF6F0F4)) {
             if (landscape) Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(R.drawable.ic_keyboard_arrow_down, "Tutup pemutar", onClick = onClose)
                 art(Modifier.fillMaxHeight(0.86f).aspectRatio(1f))
@@ -113,17 +119,17 @@ fun NowPlaying(state: PlayerState, liked: Boolean, onClose: () -> Unit, onPlayli
                 Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().then(pullable).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tap(R.drawable.ic_keyboard_arrow_down, "Tutup pemutar", onClick = onClose)
                     Text(
                         track.album.ifEmpty { track.source.label }, Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center,
                     )
                     Tap(R.drawable.ic_queue_music, "Antrean") { queue = true }
                 }
                 Spacer(Modifier.height(16.dp))
                 art(Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1f))
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(36.dp))
                 Column(Modifier.widthIn(max = 480.dp)) { Controls(state, track, liked, { queue = true }, onPlaylist, onClose) }
                 Spacer(Modifier.height(24.dp))
             }
@@ -147,44 +153,35 @@ private fun ColumnScope.Controls(
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(track.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(track.title, Modifier.basicMarquee(), style = MaterialTheme.typography.headlineSmall, maxLines = 1)
             Text(
-                track.artist, style = MaterialTheme.typography.titleMedium, color = Color(0xFFC9C9CE), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                track.artist, style = MaterialTheme.typography.titleMedium, color = Quiet, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = if (track.source == Source.LOCAL) Modifier else Modifier.clickable(onClickLabel = "Buka halaman artis") {
                     onClose(); actions.artist(Artist(track.source, track.artistId, track.artist, ""))
                 }.padding(vertical = 4.dp),
             )
         }
-        Tap(if (liked) R.drawable.ic_favorite_fill else R.drawable.ic_favorite, if (liked) "Batal suka" else "Suka", if (liked) colors.primary else Color(0xFFEDEDED)) {
-            app.scope.launch { app.library.toggleLike(track, liked) }
-        }
+        Heart(liked, Color(0xFFF6F0F4)) { app.scope.launch { app.library.toggleLike(track, liked) } }
     }
-    Slider(
-        if (drag >= 0) drag else (position.toFloat() / duration).coerceIn(0f, 1f), { drag = it },
-        Modifier.fillMaxWidth().semantics { contentDescription = "Posisi lagu" },
-        onValueChangeFinished = { link.seek((drag * duration).toLong()); drag = -1f },
-        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color(0x40FFFFFF)),
+    Spacer(Modifier.height(8.dp))
+    WaveSlider(
+        if (drag >= 0) drag else (position.toFloat() / duration).coerceIn(0f, 1f), state.playing && drag < 0, { drag = it },
+        { link.seek((drag * duration).toLong()); drag = -1f }, Modifier.fillMaxWidth(),
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-        Text(formatDuration(if (drag >= 0) (drag * duration).toLong() else position), style = style, color = Color(0xFFC9C9CE))
-        Text(formatDuration(state.durationMs), style = style, color = Color(0xFFC9C9CE))
+        Text(formatDuration(if (drag >= 0) (drag * duration).toLong() else position), style = style, color = Quiet)
+        Text(formatDuration(state.durationMs), style = style, color = Quiet)
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Tap(R.drawable.ic_shuffle, if (state.shuffle) "Matikan acak" else "Acak", if (state.shuffle) colors.primary else Color(0xFFC9C9CE), onClick = link::toggleShuffle)
+        Tap(R.drawable.ic_shuffle, if (state.shuffle) "Matikan acak" else "Acak", if (state.shuffle) colors.primary else Quiet, onClick = link::toggleShuffle)
         Tap(R.drawable.ic_skip_previous_fill, "Sebelumnya", size = 36.dp, onClick = link::previous)
-        Box(
-            Modifier.size(72.dp).clip(CircleShape).background(Color(0xFFEDEDED)).clickable(onClickLabel = if (state.playing) "Jeda" else "Putar", onClick = link::toggle),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (state.buffering) CircularProgressIndicator(Modifier.size(34.dp).semantics { contentDescription = "Memuat lagu" }, color = Color(0xFF19191B), strokeWidth = 3.dp)
-            else Glyph(if (state.playing) R.drawable.ic_pause_fill else R.drawable.ic_play_arrow_fill, if (state.playing) "Jeda" else "Putar", tint = Color(0xFF19191B), size = 38.dp)
-        }
+        PlayButton(state.playing, 76.dp, state.buffering, link::toggle)
         Tap(R.drawable.ic_skip_next_fill, "Berikutnya", size = 36.dp, onClick = link::next)
         Tap(
             if (state.repeat == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
             when (state.repeat) { Player.REPEAT_MODE_OFF -> "Ulangi semua"; Player.REPEAT_MODE_ALL -> "Ulangi satu lagu"; else -> "Matikan ulangi" },
-            if (state.repeat == Player.REPEAT_MODE_OFF) Color(0xFFC9C9CE) else colors.primary, onClick = link::cycleRepeat,
+            if (state.repeat == Player.REPEAT_MODE_OFF) Quiet else colors.primary, onClick = link::cycleRepeat,
         )
     }
     if (state.failed) Text("Lagu ini gagal dimuat. Tekan putar untuk mencoba lagi", color = colors.error, style = MaterialTheme.typography.bodyMedium)
@@ -192,7 +189,7 @@ private fun ColumnScope.Controls(
         // Licence and origin stay visible: most of these licences ask for it.
         Column(Modifier.weight(1f).clickable(enabled = track.pageUrl.isNotEmpty(), onClickLabel = "Buka halaman sumber") { browser.openUri(track.pageUrl) }.padding(vertical = 8.dp)) {
             Text(track.source.label, style = MaterialTheme.typography.labelMedium)
-            Text(track.license, style = MaterialTheme.typography.labelSmall, color = Color(0xFFC9C9CE))
+            Text(track.license, style = MaterialTheme.typography.labelSmall, color = Quiet)
         }
         Tap(R.drawable.ic_photo_camera, "Pakai di Studio") { onClose(); actions.go("studio") }
         Tap(R.drawable.ic_playlist_add, "Tambah ke playlist") { onPlaylist(track) }

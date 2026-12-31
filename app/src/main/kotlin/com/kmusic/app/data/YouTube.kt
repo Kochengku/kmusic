@@ -30,7 +30,7 @@ class YouTube(private val http: Http, private val key: suspend () -> String) {
     private var spent: Pair<String, LocalDate>? = null
 
     private suspend fun get(path: String): JSONObject {
-        val key = key().ifEmpty { throw YouTubeError("Isi API key YouTube di Pengaturan") }
+        val key = key().ifEmpty { throw YouTubeError("Pencarian YouTube belum aktif di versi ini") }
         // Quota returns at midnight Pacific time. Asking again before that is useless.
         val today = LocalDate.now(ZoneId.of("America/Los_Angeles"))
         val search = path.startsWith("search")
@@ -44,18 +44,19 @@ class YouTube(private val http: Http, private val key: suspend () -> String) {
     suspend fun load(ask: VideoAsk, page: String): VideoPage {
         val token = if (page.isEmpty()) "" else "&pageToken=${enc(page)}"
         return when (ask) {
-            is VideoAsk.Trending -> get("videos?part=snippet,contentDetails&chart=mostPopular&videoCategoryId=10&regionCode=${enc(ask.region)}&maxResults=25$token")
-                .let { VideoPage(youtubeVideos(it), it.optString("nextPageToken")) }
+            is VideoAsk.Trending -> get("videos?part=snippet,contentDetails,status&chart=mostPopular&videoCategoryId=10&regionCode=${enc(ask.region)}&maxResults=50$token")
+                // Whole songs only: no shorts, no live radio, no hour-long mixes.
+                .let { VideoPage(youtubeVideos(it).filter { v -> v.durationMs in 60_000..600_000 }, it.optString("nextPageToken")) }
             is VideoAsk.Search -> {
                 val q = "search?part=snippet&maxResults=25&q=${enc(ask.query)}$token"
                 if (ask.playlists) get("$q&type=playlist").let { VideoPage(youtubePlaylists(it), it.optString("nextPageToken")) }
                 else {
-                    val found = get("$q&type=video&videoCategoryId=10&videoEmbeddable=true")
+                    val found = get("$q&type=video&videoCategoryId=10&videoEmbeddable=true&videoSyndicated=true")
                     val ids = found.optJSONArray("items").objects().mapNotNull { it.optJSONObject("id")?.optString("videoId") }.filter { it.isNotEmpty() }
                     // Durations are not part of a search answer. YouTube's own order is kept.
                     val details = if (ids.isEmpty()) emptyMap()
-                    else youtubeVideos(get("videos?part=snippet,contentDetails&id=${ids.joinToString(",")}")).associateBy { it.id }
-                    VideoPage(ids.mapNotNull(details::get), found.optString("nextPageToken"))
+                    else youtubeVideos(get("videos?part=snippet,contentDetails,status&id=${ids.joinToString(",")}")).associateBy { it.id }
+                    VideoPage(ids.mapNotNull(details::get).filter { it.durationMs !in 1..59_999 }, found.optString("nextPageToken"))
                 }
             }
         }
@@ -69,9 +70,10 @@ private fun unescape(s: String) = s.replace("&quot;", "\"").replace("&#39;", "'"
 private fun JSONObject.thumbnail(): String =
     optJSONObject("thumbnails")?.let { t -> listOf("medium", "high", "default").firstNotNullOfOrNull { t.optJSONObject(it)?.str("url") } }.orEmpty()
 
-/** Answers of videos.list. */
+/** Answers of videos.list, without the videos whose owner forbids playing them outside YouTube. */
 fun youtubeVideos(json: JSONObject): List<Video> = json.optJSONArray("items").objects().mapNotNull {
     val s = it.optJSONObject("snippet") ?: return@mapNotNull null
+    if (it.optJSONObject("status")?.optBoolean("embeddable", true) == false) return@mapNotNull null
     val length = it.optJSONObject("contentDetails")?.str("duration").orEmpty()
     Video(it.str("id"), s.str("title"), s.str("channelTitle"), s.thumbnail(), runCatching { Duration.parse(length).toMillis() }.getOrDefault(0))
 }
@@ -90,9 +92,9 @@ fun youtubeError(code: Int, body: String): YouTubeError {
     return when {
         any("quotaExceeded", "dailyLimitExceeded", "RATE_LIMIT_EXCEEDED", "rateLimitExceeded") || code == 429 ->
             YouTubeError("Jatah pencarian YouTube hari ini habis. Kembali tersedia sekitar pukul 15.00 WIB", quota = true)
-        any("API_KEY_INVALID", "keyInvalid") -> YouTubeError("API key YouTube tidak valid. Periksa di Pengaturan")
-        any("accessNotConfigured", "SERVICE_DISABLED") -> YouTubeError("YouTube Data API v3 belum diaktifkan untuk API key ini")
-        code == 403 -> YouTubeError("API key ini tidak diizinkan memakai YouTube Data API")
+        any("API_KEY_INVALID", "keyInvalid") -> YouTubeError("Kunci YouTube aplikasi ini tidak valid")
+        any("accessNotConfigured", "SERVICE_DISABLED") -> YouTubeError("YouTube Data API v3 belum diaktifkan untuk kunci aplikasi ini")
+        code == 403 -> YouTubeError("Kunci aplikasi ini tidak diizinkan memakai YouTube Data API")
         else -> YouTubeError("YouTube sedang bermasalah (kode $code)")
     }
 }

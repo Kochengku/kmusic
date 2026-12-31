@@ -93,14 +93,14 @@ fun IslandPill(
             ) {
                 val shape = RoundedCornerShape(corner)
                 val fraction = { if (state.durationMs > 0) (progress.longValue.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f }
-                Box(Modifier.size(w, h).clip(shape).background(Color(0xFF0B0B0C)).border(1.dp, Color(0x24FFFFFF), shape)) {
+                Box(Modifier.size(w, h).clip(shape).background(Color(0xFF0B090D)).border(1.dp, Color(0x24FFFFFF), shape)) {
                     if (!open) Row(
                         Modifier.fillMaxWidth().height(44.dp).clickable(onClickLabel = "Perbesar") { onExpand(true) }
                             .drawWithContent {
                                 drawContent()
                                 val y = size.height - 2.dp.toPx()
                                 val x = 22.dp.toPx()
-                                drawRect(Color(0xFFF2B84B), Offset(x, y), Size((size.width - 2 * x) * fraction(), 2.dp.toPx()))
+                                drawRect(Color(0xFFFF8274), Offset(x, y), Size((size.width - 2 * x) * fraction(), 2.dp.toPx()))
                             }.padding(start = 8.dp, end = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -125,7 +125,7 @@ fun IslandPill(
                         }
                         Box(
                             Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(3.dp).clip(CircleShape).background(Color(0x33FFFFFF))
-                                .drawWithContent { drawRect(Color(0xFFF2B84B), size = Size(size.width * fraction(), size.height)) },
+                                .drawWithContent { drawRect(Color(0xFFFF8274), size = Size(size.width * fraction(), size.height)) },
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                             Tap(R.drawable.ic_skip_previous_fill, "Sebelumnya", size = 28.dp) { touches++; onPrevious() }

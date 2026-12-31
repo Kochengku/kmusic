@@ -80,8 +80,8 @@ class SearchVm(private val app: App) : ViewModel() {
             }
             // Every source answers on its own: a slow or broken one never holds back the others.
             sources.forEach { launch { fetch(it, q, 0) } }
-            // With the user's own key YouTube searches along. The shared key serves everyone, so it waits for a tap.
-            if (prefs.youtubeAgreed && prefs.youtubeKey.isNotEmpty() && Source.YOUTUBE.name !in prefs.disabled) videos.load(VideoAsk.Search(q))
+            // Songs people know are on YouTube, so it always searches along. Repeated searches come from the cache.
+            if (prefs.youtubeAgreed && prefs.hasYouTubeKey() && Source.YOUTUBE.name !in prefs.disabled) videos.load(VideoAsk.Search(q))
         }
     }
 
@@ -131,6 +131,9 @@ fun SearchScreen() {
     var filter by rememberSaveable { mutableStateOf<Source?>(null) }
     fun submit(value: String) { text = value; focus.clearFocus(); keyboard?.hide(); vm.search(value) }
 
+    val ask by app.ask.collectAsStateWithLifecycle()
+    LaunchedEffect(ask) { if (ask.isNotEmpty()) { filter = null; submit(ask); app.ask.value = "" } }
+
     val shown = state.answers.filterKeys { filter == null || it == filter }
     val tracks = mergeResults(shown.values.map { it.tracks })
     val loading = shown.values.any { it.loading }
@@ -165,7 +168,7 @@ fun SearchScreen() {
             if (state.query.isEmpty() && !only) item(key = "start") {
                 SectionTitle("Mulai dari sini")
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("gamelan", "akustik indonesia", "lofi", "piano", "folk", "jazz", "chopin")) { q -> AssistChip({ submit(q) }, { Text(q) }) }
+                    items(if (ready) listOf("dewa 19", "tulus", "denny caknan", "newjeans", "bruno mars", "lagu galau", "koplo terbaru") else listOf("akustik indonesia", "lofi", "piano", "folk", "jazz", "chopin")) { q -> AssistChip({ submit(q) }, { Text(q) }) }
                 }
             }
             if (pasted != null) item(key = "pasted") {
@@ -186,6 +189,16 @@ fun SearchScreen() {
                     if (ready) TextButton({ actions.go("youtube") }, Modifier.padding(horizontal = 8.dp)) { Text("Trending musik dan jelajahi YouTube") }
                 }
                 videos(feed, vm.videos, state.query)
+            }
+            if (filter == null && youtube && state.query.isNotEmpty() && pasted == null) {
+                item(key = "yt-head") {
+                    SectionTitle("Hasil dari YouTube", if (feed.ask == null) "Lagu populer di pemutar resmi" else "") { YouTubeMark(Modifier.padding(end = 12.dp)) }
+                    if (feed.ask == null) TextButton({ filter = Source.YOUTUBE }, Modifier.padding(horizontal = 8.dp)) { Text("Cari \"${state.query}\" di YouTube") }
+                }
+                videos(feed, vm.videos, state.query, limit = 5)
+                if (feed.videos.size > 5) item(key = "yt-all") {
+                    TextButton({ filter = Source.YOUTUBE }, Modifier.padding(horizontal = 8.dp)) { Text("Semua hasil YouTube") }
+                }
             }
             shown.forEach { (source, answer) ->
                 if (answer.error != null) item(key = "e$source") {
@@ -211,22 +224,12 @@ fun SearchScreen() {
                     items(albums, { "${it.source}${it.id}" }) { CoverCard(it.title, "${it.subtitle} · ${it.source.label}", it.artwork, it.id, 132.dp) { actions.album(it) } }
                 }
             }
-            if (filter == null && youtube && state.query.isNotEmpty() && pasted == null) {
-                item(key = "yt-head") {
-                    SectionTitle("Hasil dari YouTube", if (feed.ask == null) "Video musik di pemutar resmi" else "") { YouTubeMark(Modifier.padding(end = 12.dp)) }
-                    if (feed.ask == null) TextButton({ filter = Source.YOUTUBE }, Modifier.padding(horizontal = 8.dp)) { Text("Cari \"${state.query}\" di YouTube") }
-                }
-                videos(feed, vm.videos, state.query, limit = 3)
-                if (feed.videos.size > 3) item(key = "yt-all") {
-                    TextButton({ filter = Source.YOUTUBE }, Modifier.padding(horizontal = 8.dp)) { Text("Semua hasil YouTube") }
-                }
-            }
-            if (tracks.isNotEmpty()) item(key = "songs") { SectionTitle("Lagu") }
+            if (tracks.isNotEmpty()) item(key = "songs") { SectionTitle("Lagu", "Tetap berbunyi saat layar mati") }
             itemsIndexed(tracks, { _, t -> t.key }) { i, t -> TrackRow(t) { actions.link.play(tracks, i) } }
             if (loading) item(key = "loading") { LoadingRows(if (tracks.isEmpty()) 6 else 2) }
             else if (tracks.isNotEmpty()) item(key = "more") { LaunchedEffect(tracks.size, filter) { vm.more(filter) } }
             else if (!only && shown.isNotEmpty() && albums.isEmpty() && artists.isEmpty() && shown.values.all { it.error == null }) item(key = "none") {
-                Notice(R.drawable.ic_search, "Tidak ada hasil untuk \"${state.query}\"", "Coba kata lain. Lagu label besar memang tidak ada di sumber musik bebas.")
+                Notice(R.drawable.ic_search, "Tidak ada hasil untuk \"${state.query}\"", "Coba kata lain atau periksa ejaannya.")
             }
         }
     }

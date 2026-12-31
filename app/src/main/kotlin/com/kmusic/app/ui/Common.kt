@@ -1,11 +1,17 @@
 package com.kmusic.app.ui
 
+import coil3.request.CachePolicy
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,22 +45,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -67,15 +76,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.kmusic.app.R
 import com.kmusic.app.data.Album
 import com.kmusic.app.data.Artist
 import com.kmusic.app.data.Track
 import com.kmusic.app.data.formatDuration
 import com.kmusic.app.player.PlayerLink
+import com.kmusic.app.studio.dominantColor
 import kotlinx.coroutines.delay
-import kotlin.random.Random
+import kotlin.math.sin
 
 /** What any row or card may ask for; made once in the shell. */
 class Actions(
@@ -116,22 +131,21 @@ fun Tap(@DrawableRes icon: Int, label: String, tint: Color = LocalContentColor.c
         Glyph(icon, label, tint = if (enabled) tint else tint.copy(alpha = 0.38f), size = size)
     }
 
-/** A cover. While it loads, or when there is none, the gong shows: rings whose spacing differs per song. */
+/** A cover. While it loads, or when there is none, bars on a colour of its own stand in; both differ per song. */
 @Composable
 fun Cover(url: String, seed: String, modifier: Modifier = Modifier, shape: Shape = CoverShape) {
-    val colors = MaterialTheme.colorScheme
     var loaded by remember(url) { mutableStateOf(false) }
-    Box(modifier.clip(shape).background(colors.surfaceContainerHighest)) {
+    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
         if (!loaded) {
             val hash = remember(seed) { seed.hashCode() and 0xFFFF }
             Canvas(Modifier.fillMaxSize()) {
-                val r = size.minDimension / 2
-                val rings = 3 + hash % 3
-                for (i in 1..rings) drawCircle(
-                    colors.primary.copy(alpha = 0.16f + 0.12f * i / rings), r * (0.86f - i * (0.42f + hash % 7 * 0.02f) / rings),
-                    style = Stroke(r * 0.035f),
-                )
-                drawCircle(colors.primary.copy(alpha = 0.5f), r * 0.16f)
+                val hue = hash % 360f
+                drawRect(Brush.linearGradient(listOf(Color.hsl(hue, 0.52f, 0.42f), Color.hsl((hue + 48f) % 360f, 0.55f, 0.24f))))
+                val w = size.width / 11
+                for (i in 0..3) {
+                    val tall = size.height * (0.18f + (hash shr (i * 3) and 7) / 7f * 0.36f)
+                    drawRoundRect(Color.White.copy(alpha = 0.42f), Offset(w * (2 + i * 2), (size.height - tall) / 2), Size(w, tall), CornerRadius(w / 2))
+                }
             }
         }
         if (url.isNotEmpty()) AsyncImage(
@@ -140,20 +154,41 @@ fun Cover(url: String, seed: String, modifier: Modifier = Modifier, shape: Shape
     }
 }
 
-/** Three small bars next to the song that is playing. Eight steps a second is plenty and saves battery. */
+private val Calm = Color(0xFF3A2A44)
+
+/** The colour of a cover, once the cover is there. */
+@Composable
+fun coverColor(url: String): Color {
+    val context = LocalContext.current
+    val color by produceState(Calm, url) {
+        if (url.isEmpty()) { value = Calm; return@produceState }
+        val request = ImageRequest.Builder(context).data(url).size(64).allowHardware(false)
+            .diskCachePolicy(if ("ytimg.com" in url) CachePolicy.DISABLED else CachePolicy.ENABLED).build()
+        val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return@produceState
+        value = Color(dominantColor(image.toBitmap()))
+    }
+    return animateColorAsState(color, tween(700), label = "cover").value
+}
+
+/** Two companions of a colour, for light that belongs together. */
+fun Color.family(): List<Color> {
+    val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(toArgb(), it) }
+    fun near(turn: Float) = Color.hsv((hsv[0] + turn + 360f) % 360f, (hsv[1] * 1.15f).coerceIn(0.35f, 0.9f), hsv[2].coerceIn(0.5f, 0.95f))
+    return listOf(near(0f), near(38f), near(-42f))
+}
+
+/** Three small bars next to the song that is playing. */
 @Composable
 fun Equalizer(playing: Boolean, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
     val calm = LocalCalm.current
-    val tick = remember { mutableIntStateOf(0) }
-    val lifecycle = LocalLifecycleOwner.current
-    if (playing && !calm) LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { delay(125); tick.intValue++ } }
-    }
+    val time by rememberClock(playing)
+    val level by animateFloatAsState(if (playing) 1f else 0f, tween(260), label = "level")
     Canvas(modifier.size(18.dp)) {
-        val random = Random(tick.intValue)
         val w = size.width / 5
         for (i in 0..2) {
-            val v = if (!playing) 0.18f else if (calm) floatArrayOf(0.5f, 0.9f, 0.65f)[i] else 0.25f + random.nextFloat() * 0.75f
+            val wave = if (calm) floatArrayOf(0.5f, 0.9f, 0.65f)[i]
+            else 0.6f + 0.25f * sin(time * (7f + i * 2.3f) + i * 1.9f) + 0.15f * sin(time * (12.7f - i * 3f) + i)
+            val v = (0.18f + (wave - 0.18f) * level).coerceIn(0.12f, 1f)
             drawRoundRect(color, Offset(i * 2 * w, size.height * (1 - v)), Size(w, size.height * v), CornerRadius(w / 2))
         }
     }
@@ -181,17 +216,20 @@ fun TrackRow(
     val actions = LocalActions.current
     val colors = MaterialTheme.colorScheme
     val current = LocalPlayingKey.current == track.key
+    val source = remember { MutableInteractionSource() }
+    val glow by animateFloatAsState(if (current) 0.12f else 0f, label = "current")
     Row(
-        modifier.fillMaxWidth()
-            .combinedClickable(onClickLabel = "Putar", onLongClickLabel = "Pilihan lagu", onLongClick = { actions.menu(track) }, onClick = onClick)
-            .heightIn(min = 64.dp).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        modifier.fillMaxWidth().press(source, 0.97f)
+            .drawBehind { if (glow > 0f) drawRect(Brush.horizontalGradient(listOf(colors.primary.copy(alpha = glow), Color.Transparent))) }
+            .combinedClickable(source, LocalIndication.current, onClickLabel = "Putar", onLongClickLabel = "Pilihan lagu", onLongClick = { actions.menu(track) }, onClick = onClick)
+            .heightIn(min = 68.dp).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (number != null) Text(
             "$number", Modifier.width(28.dp), style = MaterialTheme.typography.titleSmall,
             color = if (number <= 3) colors.primary else colors.outline,
         )
-        Cover(track.artwork, track.key, Modifier.size(48.dp))
+        Cover(track.artwork, track.key, Modifier.size(52.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -214,9 +252,10 @@ fun TrackRow(
 }
 
 @Composable
-fun CoverCard(title: String, subtitle: String, art: String, seed: String, width: Dp = 148.dp, round: Boolean = false, onClick: () -> Unit) {
+fun CoverCard(title: String, subtitle: String, art: String, seed: String, width: Dp = 156.dp, round: Boolean = false, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     Column(
-        Modifier.width(width).clip(CardShape).clickable(onClick = onClick).padding(4.dp),
+        Modifier.width(width).press(source).clip(CardShape).clickable(source, LocalIndication.current, onClick = onClick).padding(4.dp),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         Cover(art, seed, Modifier.fillMaxWidth().aspectRatio(1f), if (round) CircleShape else CardShape)
@@ -273,11 +312,11 @@ fun Notice(@DrawableRes icon: Int, title: String, body: String, button: String? 
 fun LoadingRows(count: Int = 6) = Column(Modifier.semantics { contentDescription = "Memuat" }) {
     val tone = MaterialTheme.colorScheme.surfaceContainerHigh
     repeat(count) {
-        Row(Modifier.height(64.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(CoverShape).background(tone))
+        Row(Modifier.height(68.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).clip(CoverShape).background(tone).shimmer())
             Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(180.dp, 12.dp).clip(CircleShape).background(tone))
-                Box(Modifier.size(110.dp, 10.dp).clip(CircleShape).background(tone))
+                Box(Modifier.size(180.dp, 12.dp).clip(CircleShape).background(tone).shimmer())
+                Box(Modifier.size(110.dp, 10.dp).clip(CircleShape).background(tone).shimmer())
             }
         }
     }
@@ -288,7 +327,7 @@ fun LoadingCards() = Row(
     Modifier.padding(horizontal = 20.dp).semantics { contentDescription = "Memuat" }, horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
     val tone = MaterialTheme.colorScheme.surfaceContainerHigh
-    repeat(2) { Column { Box(Modifier.size(140.dp).clip(CardShape).background(tone)); Spacer(Modifier.height(52.dp)) } }
+    repeat(2) { Column { Box(Modifier.size(156.dp).clip(CardShape).background(tone).shimmer()); Spacer(Modifier.height(52.dp)) } }
 }
 
 @Composable

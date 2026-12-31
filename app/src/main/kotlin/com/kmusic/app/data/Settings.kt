@@ -28,6 +28,8 @@ data class Prefs(
     val youtubeKey: String = "",
     /** The user has accepted YouTube's terms; until then nothing is sent to YouTube. */
     val youtubeAgreed: Boolean = false,
+    /** The first page has been answered. */
+    val welcomed: Boolean = false,
 ) {
     val calm get() = reduceMotion || batterySaver
     val streamHigh get() = highQuality && !batterySaver
@@ -45,6 +47,7 @@ class Settings(private val context: Context) {
         val JAMENDO_ID = stringPreferencesKey("jamendo_id")
         val YOUTUBE_KEY = stringPreferencesKey("youtube_key")
         val YOUTUBE_AGREED = booleanPreferencesKey("youtube_agreed")
+        val WELCOMED = booleanPreferencesKey("welcomed")
     }
 
     val flow: Flow<Prefs> = context.store.data.map { p ->
@@ -59,6 +62,7 @@ class Settings(private val context: Context) {
             jamendoId = p[JAMENDO_ID].orEmpty(),
             youtubeKey = p[YOUTUBE_KEY].orEmpty(),
             youtubeAgreed = p[YOUTUBE_AGREED] ?: false,
+            welcomed = p[WELCOMED] ?: false,
         )
     }
         // DataStore holds a lock in its caller's thread during the first read. Started from the main thread,

@@ -43,59 +43,62 @@ import androidx.compose.ui.unit.sp
 import com.kmusic.app.R
 import com.kmusic.app.data.ThemeMode
 
-// Graphite neutrals and one turmeric accent. The colour on screen comes from the covers.
+// Warm ink and the sunset of the app icon. The other colours on screen come from the covers.
 private val Dark = darkColorScheme(
-    primary = Color(0xFFF2B84B), onPrimary = Color(0xFF241800),
-    primaryContainer = Color(0xFF3A2E14), onPrimaryContainer = Color(0xFFF7D28C),
-    secondary = Color(0xFFA1A1A6), onSecondary = Color(0xFF141415),
-    secondaryContainer = Color(0xFF2C2C2F), onSecondaryContainer = Color(0xFFEDEDED),
-    tertiary = Color(0xFFF2B84B), onTertiary = Color(0xFF241800),
-    background = Color(0xFF141415), onBackground = Color(0xFFEDEDED),
-    surface = Color(0xFF141415), onSurface = Color(0xFFEDEDED),
-    surfaceVariant = Color(0xFF232325), onSurfaceVariant = Color(0xFFA9A9AE),
-    surfaceContainerLowest = Color(0xFF0F0F10), surfaceContainerLow = Color(0xFF19191B),
-    surfaceContainer = Color(0xFF1C1C1E), surfaceContainerHigh = Color(0xFF232325), surfaceContainerHighest = Color(0xFF2C2C2F),
-    outline = Color(0xFF8E8E94), outlineVariant = Color(0x1FEDEDED),
-    inverseSurface = Color(0xFFEDEDED), inverseOnSurface = Color(0xFF19191B), inversePrimary = Color(0xFF805300),
-    error = Color(0xFFF2777A), onError = Color(0xFF2B0A0B), surfaceTint = Color.Transparent,
+    primary = Color(0xFFFF8274), onPrimary = Color(0xFF3A0509),
+    primaryContainer = Color(0xFF4A1722), onPrimaryContainer = Color(0xFFFFDAD5),
+    secondary = Color(0xFFFFB37A), onSecondary = Color(0xFF3B1C02),
+    secondaryContainer = Color(0xFF382A38), onSecondaryContainer = Color(0xFFF6EAF1),
+    tertiary = Color(0xFFF58AC2), onTertiary = Color(0xFF3F0628),
+    background = Color(0xFF100D13), onBackground = Color(0xFFF6F0F4),
+    surface = Color(0xFF100D13), onSurface = Color(0xFFF6F0F4),
+    surfaceVariant = Color(0xFF27212C), onSurfaceVariant = Color(0xFFB9AFBB),
+    surfaceContainerLowest = Color(0xFF0B090D), surfaceContainerLow = Color(0xFF17131B),
+    surfaceContainer = Color(0xFF1C1721), surfaceContainerHigh = Color(0xFF241E2A), surfaceContainerHighest = Color(0xFF302838),
+    outline = Color(0xFF978C9A), outlineVariant = Color(0x24F6F0F4),
+    inverseSurface = Color(0xFFF6F0F4), inverseOnSurface = Color(0xFF1C1721), inversePrimary = Color(0xFFB9203B),
+    error = Color(0xFFFFB4AB), onError = Color(0xFF450A08), surfaceTint = Color.Transparent,
 )
 private val Light = lightColorScheme(
-    primary = Color(0xFF805300), onPrimary = Color.White,
-    primaryContainer = Color(0xFFFBE6BD), onPrimaryContainer = Color(0xFF3D2800),
-    secondary = Color(0xFF525252), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE9E9EB), onSecondaryContainer = Color(0xFF171717),
-    tertiary = Color(0xFF805300), onTertiary = Color.White,
-    background = Color(0xFFFAFAFA), onBackground = Color(0xFF171717),
-    surface = Color(0xFFFAFAFA), onSurface = Color(0xFF171717),
-    surfaceVariant = Color(0xFFF0F0F1), onSurfaceVariant = Color(0xFF525252),
+    primary = Color(0xFFB9203B), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFDAD6), onPrimaryContainer = Color(0xFF41000B),
+    secondary = Color(0xFF8A4A12), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFBE3E0), onSecondaryContainer = Color(0xFF2B1518),
+    tertiary = Color(0xFF9A1C68), onTertiary = Color.White,
+    background = Color(0xFFFFF8F6), onBackground = Color(0xFF211A1C),
+    surface = Color(0xFFFFF8F6), onSurface = Color(0xFF211A1C),
+    surfaceVariant = Color(0xFFF7EBEA), onSurfaceVariant = Color(0xFF5E5054),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
-    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF0F0F1), surfaceContainerHighest = Color(0xFFE6E6E8),
-    outline = Color(0xFF6E6E73), outlineVariant = Color(0x1F171717),
-    inverseSurface = Color(0xFF232325), inverseOnSurface = Color(0xFFEDEDED), inversePrimary = Color(0xFFF2B84B),
-    error = Color(0xFFC62828), onError = Color.White, surfaceTint = Color.Transparent,
+    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF7EBEA), surfaceContainerHighest = Color(0xFFEFDFDE),
+    outline = Color(0xFF7B6B6F), outlineVariant = Color(0x24211A1C),
+    inverseSurface = Color(0xFF241E2A), inverseOnSurface = Color(0xFFF6F0F4), inversePrimary = Color(0xFFFF8274),
+    error = Color(0xFFA8150F), onError = Color.White, surfaceTint = Color.Transparent,
 )
+
+/** The three colours of the icon. */
+val Sunset = listOf(Color(0xFFFF9A4D), Color(0xFFFF4F64), Color(0xFFB3177C))
 
 @OptIn(ExperimentalTextApi::class)
 private fun jakarta(weight: FontWeight) =
     Font(R.font.jakarta, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
 
-private val Jakarta = FontFamily(jakarta(FontWeight.Normal), jakarta(FontWeight.Medium), jakarta(FontWeight.SemiBold))
+private val Jakarta = FontFamily(jakarta(FontWeight.Normal), jakarta(FontWeight.Medium), jakarta(FontWeight.SemiBold), jakarta(FontWeight.Bold), jakarta(FontWeight.ExtraBold))
 
 private fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, tracking: Float = 0f) =
     TextStyle(fontFamily = Jakarta, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = tracking.sp)
 
 private val Type = Typography(
-    displayLarge = style(40, 48, FontWeight.SemiBold, -0.8f), displayMedium = style(34, 42, FontWeight.SemiBold, -0.6f),
-    displaySmall = style(30, 38, FontWeight.SemiBold, -0.5f), headlineLarge = style(28, 36, FontWeight.SemiBold, -0.4f),
-    headlineMedium = style(24, 32, FontWeight.SemiBold, -0.3f), headlineSmall = style(22, 28, FontWeight.SemiBold, -0.2f),
-    titleLarge = style(18, 26, FontWeight.SemiBold), titleMedium = style(16, 24, FontWeight.Medium),
-    titleSmall = style(14, 20, FontWeight.Medium), bodyLarge = style(16, 24), bodyMedium = style(14, 21),
+    displayLarge = style(42, 48, FontWeight.ExtraBold, -1.2f), displayMedium = style(36, 42, FontWeight.ExtraBold, -1f),
+    displaySmall = style(32, 38, FontWeight.ExtraBold, -0.8f), headlineLarge = style(30, 36, FontWeight.ExtraBold, -0.7f),
+    headlineMedium = style(28, 34, FontWeight.ExtraBold, -0.6f), headlineSmall = style(24, 30, FontWeight.Bold, -0.4f),
+    titleLarge = style(20, 26, FontWeight.Bold, -0.3f), titleMedium = style(16, 22, FontWeight.SemiBold),
+    titleSmall = style(14, 20, FontWeight.SemiBold), bodyLarge = style(16, 24), bodyMedium = style(14, 21),
     bodySmall = style(13, 18), labelLarge = style(14, 20, FontWeight.Medium), labelMedium = style(12, 16, FontWeight.Medium),
     labelSmall = style(12, 16),
 )
 
-val CardShape = RoundedCornerShape(16.dp)
-val CoverShape = RoundedCornerShape(10.dp)
+val CardShape = RoundedCornerShape(20.dp)
+val CoverShape = RoundedCornerShape(12.dp)
 val DockShape = RoundedCornerShape(28.dp)
 
 /** True when the user asked for less motion or for battery saving. */
@@ -130,8 +133,8 @@ fun Modifier.glass(shape: Shape): Modifier = composed {
     val dark = colors.background.luminance() < 0.5f
     val blurred = rememberGraphicsLayer()
     var at by remember { mutableStateOf(Offset.Zero) }
-    val tint = colors.surfaceContainer.copy(alpha = if (source != null) (if (dark) 0.62f else 0.68f) else 0.97f)
-    val rim = if (dark) listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f))
+    val tint = colors.surfaceContainer.copy(alpha = if (source != null) (if (dark) 0.55f else 0.62f) else 0.97f)
+    val rim = if (dark) listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.06f))
     else listOf(Color.White, Color.Black.copy(alpha = 0.10f))
     onGloballyPositioned { at = it.positionInRoot() }
         .clip(shape)

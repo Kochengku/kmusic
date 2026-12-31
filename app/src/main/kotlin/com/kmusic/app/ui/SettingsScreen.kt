@@ -60,7 +60,7 @@ fun SettingsScreen() {
     val prefs = app.prefs.collectAsStateWithLifecycle().value ?: Prefs()
     fun <T> set(key: androidx.datastore.preferences.core.Preferences.Key<T>, value: T) { app.scope.launch { app.settings.set(key, value) } }
     var explain by remember { mutableStateOf(false) }
-    var key by remember { mutableStateOf<Source?>(null) }
+    var asking by remember { mutableStateOf(false) }
     var cleared by remember { mutableIntStateOf(0) }
     var cache by remember { mutableStateOf("Menghitung") }
     LaunchedEffect(cleared) { cache = Formatter.formatShortFileSize(context, app.cacheBytes()) }
@@ -92,8 +92,7 @@ fun SettingsScreen() {
         SectionTitle("Sumber musik")
         Source.entries.filter { it != Source.LOCAL }.forEach { s ->
             Toggle(s.label, s.about, s.name !in prefs.disabled) { app.scope.launch { app.settings.setSource(s, it) } }
-            if (s == Source.JAMENDO) Link("Client ID Jamendo", if (prefs.jamendoId.isEmpty()) "Belum diisi" else "Sudah diisi") { key = s }
-            if (s == Source.YOUTUBE) Link("API key YouTube", if (prefs.youtubeKey.isNotEmpty()) "Sudah diisi" else if (prefs.hasYouTubeKey()) "Memakai kunci bersama. Isi milikmu untuk 100 pencarian sendiri per hari" else "Perlu diisi untuk mencari video dari Kmusic") { key = s }
+            if (s == Source.JAMENDO && BuildConfig.JAMENDO_ID.isEmpty()) Link("Client ID Jamendo", if (prefs.jamendoId.isEmpty()) "Belum diisi" else "Sudah diisi") { asking = true }
         }
         SectionTitle("Penyimpanan")
         Link("Hapus cache", "$cache. Playlist, lagu disukai, dan pengaturan tidak ikut terhapus") {
@@ -118,13 +117,7 @@ fun SettingsScreen() {
         },
         dismissButton = { TextButton({ explain = false }) { Text("Nanti saja") } },
     )
-    key?.let { source ->
-        val jamendo = source == Source.JAMENDO
-        KeyDialog(
-            if (jamendo) "Client ID Jamendo" else "API key YouTube", if (jamendo) prefs.jamendoId else prefs.youtubeKey,
-            if (jamendo) "https://devportal.jamendo.com" else "https://console.cloud.google.com/apis/library/youtube.googleapis.com", { key = null },
-        ) { set(if (jamendo) Settings.JAMENDO_ID else Settings.YOUTUBE_KEY, it) }
-    }
+    if (asking) KeyDialog("Client ID Jamendo", prefs.jamendoId, "https://devportal.jamendo.com", { asking = false }) { set(Settings.JAMENDO_ID, it) }
 }
 
 @Composable
@@ -187,7 +180,7 @@ private val Privacy = listOf(
     "YouTube" to "Fitur YouTube memakai YouTube API Services dan baru aktif setelah kamu menyetujuinya. Dengan memakainya kamu terikat Ketentuan Layanan YouTube, https://www.youtube.com/t/terms. Google memproses data sesuai Kebijakan Privasi Google, https://policies.google.com/privacy. Pemutar YouTube dapat menyimpan cookie dan menampilkan iklan. Kmusic tidak meminta akses ke akun Google-mu, dan hasil pencarian YouTube disimpan di HP paling lama tujuh hari.",
     "Foto dan file" to "Kmusic hanya membuka foto dan lagu yang kamu pilih lewat pemilih file Android. Foto di Studio diolah di HP ini dan tidak pernah diunggah.",
     "Izin" to "Internet untuk memutar musik, layanan media agar lagu tetap berjalan saat layar mati, dan izin tampil di atas aplikasi lain hanya jika kamu menyalakan Dynamic Island.",
-    "Kunci API" to "Client ID Jamendo dan API key YouTube yang kamu isi hanya disimpan di HP ini dan hanya dikirim ke layanan itu sendiri.",
+    "Kunci API" to "Kmusic membawa kunci YouTube sendiri, jadi kamu tidak perlu mengisinya. Client ID Jamendo yang kamu isi hanya disimpan di HP ini dan hanya dikirim ke Jamendo.",
 )
 
 private val Licenses = listOf(

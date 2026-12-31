@@ -21,16 +21,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 class Library(private val context: Context, val http: Http, val dao: MusicDao, private val settings: Settings) {
     val audius = Audius(http)
     val archive = Archive(http)
-    val jamendo = Jamendo(http) { settings.flow.first().jamendoId }
-    val youtube = YouTube(http) { settings.flow.first().run { youtubeKey.ifEmpty { BuildConfig.YOUTUBE_KEY } } }
+    val jamendo = Jamendo(http) { BuildConfig.JAMENDO_ID.ifEmpty { settings.flow.first().jamendoId } }
+    val youtube = YouTube(http) { BuildConfig.YOUTUBE_KEY.ifEmpty { settings.flow.first().youtubeKey } }
     private val sources: Map<Source, MusicSource> = mapOf(
         Source.AUDIUS to audius, Source.ARCHIVE to archive, Source.COMMONS to Commons(http),
         Source.JAMENDO to jamendo, Source.OPENVERSE to Openverse(http),
     )
 
-    /** Sources a search goes to. Jamendo joins once the user has entered a Client ID. */
+    /** Sources a search goes to. Jamendo joins when the app or the user has a Client ID. */
     fun searchable(prefs: Prefs): List<Source> = sources.keys.filter {
-        it.name !in prefs.disabled && (it != Source.JAMENDO || prefs.jamendoId.isNotEmpty())
+        it.name !in prefs.disabled && (it != Source.JAMENDO || prefs.jamendoId.isNotEmpty() || BuildConfig.JAMENDO_ID.isNotEmpty())
     }
 
     suspend fun search(source: Source, query: String, page: Int): Found = sources.getValue(source).search(query, page)

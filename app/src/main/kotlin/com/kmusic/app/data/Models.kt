@@ -7,10 +7,10 @@ import org.json.JSONObject
 enum class Source(val label: String, val about: String) {
     AUDIUS("Audius", "Musik independen dari seluruh dunia"),
     ARCHIVE("Internet Archive", "Netlabel berlisensi Creative Commons, termasuk dari Indonesia"),
-    COMMONS("Wikimedia Commons", "Domain publik dan Creative Commons"),
+    COMMONS("Wikimedia Commons", "Rekaman domain publik dan Creative Commons"),
     OPENVERSE("Openverse", "Katalog Jamendo dan Creative Commons, maksimal 10 pencarian baru per hari"),
-    JAMENDO("Jamendo", "Perlu Client ID gratis milikmu"),
-    YOUTUBE("YouTube", "Video musik di pemutar resmi, hanya saat aplikasi terbuka"),
+    JAMENDO("Jamendo", "Lagu utuh dari musisi independen"),
+    YOUTUBE("YouTube", "Lagu dan video populer di pemutar resmi, selama aplikasi terbuka"),
     LOCAL("File lokal", "Lagu di HP yang kamu pilih sendiri"),
 }
 

@@ -162,10 +162,14 @@ def start():
     time.sleep(1)
 
 
-def fresh():
+def fresh(welcome=False):
     sh(f"am force-stop {PKG}")
     sh(f"pm clear {PKG}")
     start()
+    wait("Mulai dengarkan", 40)
+    if welcome:
+        return
+    tap("Mulai dengarkan")
 
 
 def crashes():
@@ -243,7 +247,7 @@ def test(fn):
 
 def launch_cold():
     fresh()
-    wait("Trending Indonesia", 40, exact=False)
+    wait("Trending global", 40, exact=False)
     shot("home_top")
     sh(f"am force-stop {PKG}")
     times = []
@@ -256,7 +260,7 @@ def launch_cold():
 
 
 def home_sections_have_real_music():
-    seen, want = set(), ["Trending Indonesia", "Trending global", "Rilisan baru", "Artis populer", "Playlist populer", "Jelajahi musik", "Belum banyak didengar", "Rilisan netlabel Indonesia"]
+    seen, want = set(), ["Indie Indonesia", "Trending global", "Rilisan baru", "Artis populer", "Playlist populer", "Jelajahi musik", "Belum banyak didengar", "Rilisan netlabel Indonesia"]
     for i in range(12):
         seen |= {t for t, *_ in nodes()} & set(want)
         if len(seen) == len(want):
@@ -532,8 +536,10 @@ def unified_search():
 
 def archive_album():
     tab("Beranda")
-    wait("Trending Indonesia", 40)
-    n = find("Trending Indonesia")[2]
+    n = scroll_to("Indie Indonesia")[2]
+    if n[1] > size()[1] * 0.45:  # the covers below the title must be clear of the dock
+        swipe(0.3)
+        n = find("Indie Indonesia")[2]
     sh(f"input tap 250 {n[3] + 350}")
     wait("Putar semua", 30)
     time.sleep(3)
@@ -579,33 +585,19 @@ def area_shades():
 
 
 def youtube_asks_first():
-    fresh()
+    fresh(welcome=True)
+    time.sleep(3)
+    shot("welcome")
+    assert find("Ketentuan") and find("Lanjut tanpa YouTube"), "the terms are not on the first page"
+    tap("Lanjut tanpa YouTube")
     wait("Trending global", 40)  # sections that arrive later would push the card away
     scroll_to("Musik di YouTube"); tap("Musik di YouTube")
     wait("Setuju dan lanjutkan")
     shot("youtube_consent")
     tap("Setuju dan lanjutkan")
-    wait("Buka Pengaturan" if not LIVE else "Trending Indonesia")
+    wait("Pencarian YouTube belum aktif" if not LIVE else "Trending Indonesia")
     tap("Kembali")
-    return "nothing is loaded before the terms are accepted"
-
-
-def youtube_wrong_key():
-    tab("Pengaturan")
-    scroll_to("API key YouTube")
-    tap("API key YouTube")
-    box = next(n for n in nodes() if n[3] == "android.widget.EditText")[2]
-    sh(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}; input text salah123")
-    tap("Simpan")
-    search("gamelan")
-    first_song()  # the other sources are not held up
-    for _ in range(8):
-        swipe(-0.25)
-    chip("YouTube")
-    wait("API key YouTube tidak valid", exact=False)
-    shot("youtube_wrong_key")
-    chip("Semua")
-    return "Google's answer is explained and the other sources still answer"
+    return "the first page asks; without a yes nothing is loaded from YouTube"
 
 
 def youtube_live():
@@ -613,8 +605,10 @@ def youtube_live():
         return SKIP + "no KMUSIC_YOUTUBE_KEY in this build"
     fresh()
     notes = []
+    wait("Trending Indonesia", 40)
+    time.sleep(3)
+    shot("youtube_home")
     scroll_to("Musik di YouTube"); tap("Musik di YouTube")
-    tap("Setuju dan lanjutkan")
     wait("· YouTube", 30, exact=False)
     time.sleep(3)
     shot("youtube_trending")
@@ -639,24 +633,27 @@ def youtube_foreground_only():
     if find("Setuju dan lanjutkan"):
         tap("Setuju dan lanjutkan")
     wait("Buka di YouTube")
-    time.sleep(10)
+    time.sleep(12)
     shot("youtube")
     assert session()[0] != 3, "our own player kept going under the video"
     w, _ = size()
     box = find("Buka di YouTube")[2]
-    sh(f"input tap {w // 2} {box[1] - 500}")
+    middle = find("Kembali")[2][3] + w * 9 // 32
+    sh(f"input tap {w // 2} {middle}")
     time.sleep(10)
     shot("youtube_playing")
     started = audible()
     shades = area_shades()
     says = [t or d for t, d, b, *_ in nodes() if (t or d) and 150 < b[1] < box[1] and b[3] - b[1] < 700 and t != "YouTube"][:8]
+    reports = re.findall(r"YouTube player \w+ -?\d+", adb("logcat", "-d", "-s", "Kmusic"))[-6:]
+    assert not [e for e in reports if e.endswith(" 153")], "YouTube does not know who is asking"
     assert shades > 8, f"the player area is blank ({shades} shades)"
     sh("input keyevent KEYCODE_HOME")
     time.sleep(4)
     assert not audible(), "the video kept playing in the background"
     start()
     tap("Kembali")
-    return ("video sound started, stopped on leaving" if started else "player visible, no sound started; silent on leaving") + f"; on screen: {says}"
+    return ("video sound started, stopped on leaving" if started else "player visible, no sound started; silent on leaving") + f"; on screen: {says}; player: {reports}"
 
 
 def slow_network():
@@ -679,7 +676,7 @@ def offline():
         start()
         time.sleep(6)
         shot("offline_home")
-        cached = bool(find("Trending Indonesia"))
+        cached = bool(find("Trending global"))
         search("zzkataunik")
         wait("Tidak ada koneksi internet", 20, exact=False)
         shot("offline_search")
@@ -1023,7 +1020,7 @@ GROUPS = {
     "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik")],
     "faults": [launch_cold, stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
                slow_network, offline],
-    "youtube": [youtube_asks_first, youtube_wrong_key, youtube_foreground_only, youtube_live],
+    "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
     "studio": [local_ogg, local_file, studio_open, studio_jpg_and_mp4, studio_share],
     "studio-1": [local_file, studio_open, templates_1],

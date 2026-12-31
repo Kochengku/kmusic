@@ -19,7 +19,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,6 +86,32 @@ import com.kmusic.app.data.Track
 import com.kmusic.app.player.PlayerLink
 import com.kmusic.app.player.PlayerState
 import com.kmusic.app.ui.*
+import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -105,7 +130,15 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark && !open
                 }
             }
-            KmusicTheme(dark) { Shell(link, prefs, open) { open = it } }
+            // Someone who switched Android's own animations off gets a still Kmusic too.
+            val still = remember { Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+            KmusicTheme(dark) {
+                CompositionLocalProvider(LocalCalm provides (prefs.calm || still), LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                    AnimatedContent(prefs.welcomed, Modifier.background(MaterialTheme.colorScheme.background), label = "welcome", transitionSpec = {
+                        (fadeIn(tween(420)) + scaleIn(tween(420), 0.94f)) togetherWith (fadeOut(tween(260)) + scaleOut(tween(260), 1.06f))
+                    }) { if (it) Shell(link, prefs, open) { v -> open = v } else Welcome() }
+                }
+            }
         }
     }
 
@@ -136,6 +169,7 @@ private fun NavHostController.tab(route: String) = navigate(route) {
     restoreState = true
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun Shell(link: PlayerLink, prefs: Prefs, open: Boolean, setOpen: (Boolean) -> Unit) {
     val app = LocalContext.current.app
@@ -159,25 +193,39 @@ private fun Shell(link: PlayerLink, prefs: Prefs, open: Boolean, setOpen: (Boole
     val dockSpace = if (watching) 0.dp else with(LocalDensity.current) { dock.toDp() }
 
     CompositionLocalProvider(
-        LocalActions provides actions, LocalCalm provides prefs.calm, LocalGlass provides glass, LocalDockSpace provides dockSpace,
+        LocalActions provides actions, LocalGlass provides glass, LocalDockSpace provides dockSpace,
         LocalPlayingKey provides player.track?.key, LocalIsPlaying provides player.playing,
-        LocalContentColor provides MaterialTheme.colorScheme.onBackground,
     ) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val calm = LocalCalm.current
+        val showing = open && player.track != null
+        SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().glassSource(glass).background(MaterialTheme.colorScheme.background).imePadding()) {
-                Screens(nav, player, prefs.calm)
+                Screens(nav, player, calm)
             }
             // Keeps the clock and battery readable while content scrolls below them.
-            Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f)))
-            if (!watching) Dock(nav, player, link, { setOpen(true) }, Modifier.align(Alignment.BottomCenter).onSizeChanged { dock = it.height })
+            Spacer(
+                Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+                    .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background.copy(alpha = 0.85f), MaterialTheme.colorScheme.background.copy(alpha = 0.35f)))),
+            )
             AnimatedVisibility(
-                open && player.track != null,
-                enter = if (prefs.calm) fadeIn(tween(120)) else slideInVertically(tween(320)) { it } + fadeIn(tween(160)),
-                exit = if (prefs.calm) fadeOut(tween(100)) else slideOutVertically(tween(240)) { it } + fadeOut(tween(240)),
-            ) { NowPlaying(player, player.track?.key in likedKeys, { setOpen(false) }) { adding = it } }
-            BackHandler(open && player.track != null) { setOpen(false) }
+                !watching, Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(spring(0.75f, 300f)) { it } + fadeIn(tween(160)), exit = slideOutVertically(tween(160)) { it } + fadeOut(tween(120)),
+            ) {
+                // The cover flies from the mini player to its place in the large one, and back.
+                val cover = if (calm) Modifier else Modifier.sharedElementWithCallerManagedVisibility(rememberSharedContentState("cover"), !showing)
+                Dock(nav, player, link, cover, { setOpen(true) }, Modifier.onSizeChanged { dock = it.height })
+            }
+            AnimatedVisibility(
+                showing,
+                enter = if (calm) fadeIn(tween(120)) else slideInVertically(spring(0.86f, 340f)) { it } + fadeIn(tween(160)),
+                exit = if (calm) fadeOut(tween(100)) else slideOutVertically(tween(280)) { it } + fadeOut(tween(280)),
+            ) {
+                val cover = if (calm) Modifier else Modifier.sharedElement(rememberSharedContentState("cover"), this@AnimatedVisibility)
+                NowPlaying(player, player.track?.key in likedKeys, cover, { setOpen(false) }) { adding = it }
+            }
+            BackHandler(showing) { setOpen(false) }
             SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = if (open) 24.dp else dockSpace))
-        }
+        } }
         menu?.let { TrackMenu(it, it.key in likedKeys, { menu = null }) { t -> adding = t } }
         adding?.let { AddToPlaylist(it) { adding = null } }
     }
@@ -191,10 +239,20 @@ private fun Screens(nav: NavHostController, player: PlayerState, calm: Boolean) 
     val back: () -> Unit = { nav.popBackStack() }
     val page = "source={source}&id={id}&title={title}&sub={sub}&art={art}"
     val args = listOf("source", "id", "title", "sub", "art").map { navArgument(it) { defaultValue = "" } }
+    // Tabs slide towards the side they are on; pages open forward and close backward.
+    fun way(from: NavBackStackEntry, to: NavBackStackEntry): Int {
+        val a = Tab.entries.indexOfFirst { it.route == from.destination.route }
+        val b = Tab.entries.indexOfFirst { it.route == to.destination.route }
+        return if (a >= 0 && b >= 0) (b - a).coerceIn(-1, 1) else 0
+    }
+    fun enter(side: Int, scale: Float) = if (calm) EnterTransition.None
+    else if (side != 0) slideInHorizontally(spring(0.85f, 380f)) { it / 5 * side } + fadeIn(tween(200)) else scaleIn(spring(0.85f, 380f), scale) + fadeIn(tween(200))
+    fun exit(side: Int, scale: Float) = if (calm) ExitTransition.None
+    else if (side != 0) slideOutHorizontally(tween(200)) { -it / 5 * side } + fadeOut(tween(120)) else scaleOut(tween(220), scale) + fadeOut(tween(140))
     NavHost(
         nav, Tab.HOME.route, Modifier.fillMaxSize(),
-        enterTransition = { if (calm) EnterTransition.None else fadeIn(tween(180)) },
-        exitTransition = { if (calm) ExitTransition.None else fadeOut(tween(120)) },
+        enterTransition = { enter(way(initialState, targetState), 0.92f) }, exitTransition = { exit(way(initialState, targetState), 1.05f) },
+        popEnterTransition = { enter(way(initialState, targetState), 1.05f) }, popExitTransition = { exit(way(initialState, targetState), 0.92f) },
     ) {
         composable(Tab.HOME.route) { HomeScreen() }
         composable(Tab.SEARCH.route) { SearchScreen() }
@@ -229,62 +287,91 @@ private fun Screens(nav: NavHostController, player: PlayerState, calm: Boolean) 
 
 /** Mini player and navigation share one pane of glass. In landscape they sit side by side to save height. */
 @Composable
-private fun Dock(nav: NavHostController, player: PlayerState, link: PlayerLink, onOpen: () -> Unit, modifier: Modifier) {
+private fun Dock(nav: NavHostController, player: PlayerState, link: PlayerLink, cover: Modifier, onOpen: () -> Unit, modifier: Modifier) {
     val landscape = LocalConfiguration.current.run { orientation == Configuration.ORIENTATION_LANDSCAPE && screenHeightDp < 500 }
     Box(modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        val pane = Modifier.widthIn(max = if (landscape) 860.dp else 560.dp).fillMaxWidth().glass(DockShape)
+        val pane = Modifier.widthIn(max = if (landscape) 860.dp else 560.dp).fillMaxWidth().glass(DockShape).animateContentSize(spring(0.8f, 380f))
         if (landscape) Row(pane, verticalAlignment = Alignment.CenterVertically) {
-            if (player.track != null) MiniPlayer(player, player.track, link, onOpen, Modifier.weight(1f))
-            Row(Modifier.weight(1.3f)) { Tabs(nav) }
+            if (player.track != null) MiniPlayer(player, player.track, link, cover, onOpen, Modifier.weight(1f))
+            Tabs(nav, Modifier.weight(1.3f))
         } else Column(pane) {
-            if (player.track != null) MiniPlayer(player, player.track, link, onOpen, Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth()) { Tabs(nav) }
+            if (player.track != null) MiniPlayer(player, player.track, link, cover, onOpen, Modifier.fillMaxWidth())
+            Tabs(nav, Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
-private fun RowScope.Tabs(nav: NavHostController) {
+private fun Tabs(nav: NavHostController, modifier: Modifier) {
     val entry by nav.currentBackStackEntryAsState()
     // Detail pages belong to no tab, so no tab lights up there.
     val route = entry?.destination?.route
+    val index = Tab.entries.indexOfFirst { it.route == route }
     // Five labels share one line; past 110% they would be cut off, so they stop growing there.
     val label = 11.sp * minOf(1f, 1.1f / LocalDensity.current.fontScale)
-    Tab.entries.forEach { tab ->
-        val on = route == tab.route
-        val color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-        Column(
-            Modifier.weight(1f).selectable(on, role = Role.Tab) { nav.tab(tab.route) }.height(60.dp).padding(top = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Glyph(if (on) tab.active else tab.icon, null, tint = color)
-            Text(tab.label, style = MaterialTheme.typography.labelSmall, fontSize = label, color = color, maxLines = 1)
+    val haptic = LocalHapticFeedback.current
+    val last = remember { IntArray(1) }
+    if (index >= 0) last[0] = index
+    val at by animateFloatAsState(last[0].toFloat(), spring(0.68f, 340f), label = "tab")
+    val glow by animateFloatAsState(if (index >= 0) 1f else 0f, label = "glow")
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        modifier.drawBehind {
+            // One drop of light runs from tab to tab and stretches on the way.
+            val w = size.width / Tab.entries.size
+            val stretch = 1f + 0.5f * abs(at - last[0]).coerceAtMost(1f)
+            val pill = Size(56.dp.toPx() * stretch, 32.dp.toPx())
+            drawRoundRect(accent.copy(alpha = 0.18f * glow), Offset(w * (at + 0.5f) - pill.width / 2, 6.dp.toPx()), pill, CornerRadius(pill.height / 2))
+        },
+    ) {
+        Tab.entries.forEachIndexed { i, tab ->
+            val on = i == index
+            val color by animateColorAsState(if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant, label = "tint")
+            val grow by animateFloatAsState(if (on) 1.12f else 1f, spring(0.38f, 500f), label = "grow")
+            Column(
+                Modifier.weight(1f).selectable(on, remember { MutableInteractionSource() }, null, role = Role.Tab) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    nav.tab(tab.route)
+                }.height(62.dp).padding(top = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Glyph(if (on) tab.active else tab.icon, null, Modifier.graphicsLayer { scaleX = grow; scaleY = grow }, color)
+                Text(tab.label, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, fontSize = label, color = color, maxLines = 1)
+            }
         }
     }
 }
 
+/** Tap or pull up for the large player, sideways for another song. */
 @Composable
-private fun MiniPlayer(state: PlayerState, track: Track, link: PlayerLink, onOpen: () -> Unit, modifier: Modifier) {
+private fun MiniPlayer(state: PlayerState, track: Track, link: PlayerLink, cover: Modifier, onOpen: () -> Unit, modifier: Modifier) {
     val position by rememberPosition(link, track.key, state.playing)
-    val accent = MaterialTheme.colorScheme.primary
+    val tint = coverColor(track.artwork)
     Row(
-        modifier.clickable(onClickLabel = "Buka pemutar", onClick = onOpen).height(64.dp).drawBehind {
-            val x = 20.dp.toPx()
-            val u = if (state.durationMs > 0) (position.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
-            drawRect(accent.copy(alpha = 0.22f), Offset(x, size.height - 2.dp.toPx()), Size(size.width - 2 * x, 2.dp.toPx()))
-            drawRect(accent, Offset(x, size.height - 2.dp.toPx()), Size((size.width - 2 * x) * u, 2.dp.toPx()))
-        }.padding(start = 12.dp, end = 4.dp),
+        modifier.draggable(rememberDraggableState { if (it < -14f) onOpen() }, Orientation.Vertical)
+            .clickable(onClickLabel = "Buka pemutar", onClick = onOpen).height(68.dp).drawBehind {
+                drawRect(Brush.horizontalGradient(listOf(tint.copy(alpha = 0.75f), tint.copy(alpha = 0.10f))))
+                val u = if (state.durationMs > 0) (position.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
+                val line = 3.dp.toPx()
+                drawRect(Color.White.copy(alpha = 0.14f), Offset(0f, size.height - line), Size(size.width, line))
+                drawRect(Brush.horizontalGradient(Sunset), Offset(0f, size.height - line), Size(size.width * u, line))
+            }.padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(track.artwork, track.key, Modifier.size(44.dp), androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (state.failed) "Gagal dimuat" else if (state.buffering) "Memuat" else track.artist, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+        Cover(track.artwork, track.key, cover.size(48.dp))
+        AnimatedContent(
+            track, Modifier.weight(1f).padding(horizontal = 12.dp).swipeSongs(link), label = "song", contentKey = { it.key },
+            transitionSpec = { (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut(tween(90))) },
+        ) { t ->
+            Column {
+                Text(t.title, Modifier.basicMarquee(), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text(
+                    if (state.failed) "Gagal dimuat" else if (state.buffering) "Memuat" else t.artist, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        Tap(if (state.playing) R.drawable.ic_pause_fill else R.drawable.ic_play_arrow_fill, if (state.playing) "Jeda" else "Putar", size = 28.dp, onClick = link::toggle)
+        IconButton(link::toggle, Modifier.size(48.dp)) { PlayGlyph(state.playing, LocalContentColor.current, 30.dp) }
         Tap(R.drawable.ic_skip_next_fill, "Berikutnya", onClick = link::next)
     }
 }

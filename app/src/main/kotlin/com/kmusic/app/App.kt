@@ -20,6 +20,7 @@ import com.kmusic.app.data.Library
 import com.kmusic.app.data.MusicDb
 import com.kmusic.app.data.Prefs
 import com.kmusic.app.data.Settings
+import com.kmusic.app.data.Video
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,6 +50,12 @@ class App : Application(), SingletonImageLoader.Factory {
 
     /** Whether the main screen is on display; the island only shows when it is not. */
     val visible = MutableStateFlow(false)
+
+    /** The list a video was started from; the next one follows by itself. */
+    var videos: List<Video> = emptyList()
+
+    /** A search asked for by another screen. */
+    val ask = MutableStateFlow("")
 
     /** Short messages for the user, shown as a snackbar. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)

@@ -14,10 +14,12 @@ android {
         applicationId = "com.kmusic.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
-        // Optional shared key, locked in Google Cloud to this app and its signature. Users can enter their own instead.
+        versionCode = 2
+        versionName = "1.1.0"
+        // The owner's keys, from CI secrets. The YouTube key must be locked in Google Cloud to this app and its signature,
+        // because anyone can read it out of the APK.
         buildConfigField("String", "YOUTUBE_KEY", "\"${System.getenv("KMUSIC_YOUTUBE_KEY").orEmpty()}\"")
+        buildConfigField("String", "JAMENDO_ID", "\"${System.getenv("KMUSIC_JAMENDO_ID").orEmpty()}\"")
     }
 
     signingConfigs {

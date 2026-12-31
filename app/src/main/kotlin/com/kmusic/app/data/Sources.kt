@@ -38,14 +38,21 @@ class Audius(private val http: Http) : MusicSource {
         Found(tracks.await(), albums.await())
     }
 
+    /** Whole songs that people sing along to. The plain chart is mostly club music and hour-long mixes. */
+    suspend fun songs(): List<Track> = coroutineScope {
+        val lists = listOf("Pop", "Hip-Hop/Rap", "R&B/Soul", "Lo-Fi", "Alternative").map { async { runCatching { trending(it) } } }.awaitAll()
+        if (lists.all { it.isFailure }) lists.first().getOrThrow()
+        mergeResults(lists.map { r -> r.getOrDefault(emptyList()).filter { it.durationMs in 90_000..480_000 } }).take(PAGE)
+    }
+
     suspend fun trending(genre: String = "", limit: Int = PAGE) =
         audiusTracks(get("tracks/trending?time=week&limit=$limit" + if (genre.isEmpty()) "" else "&genre=${enc(genre)}"))
 
-    suspend fun underground() = audiusTracks(get("tracks/trending/underground?limit=$PAGE"))
+    suspend fun underground() = audiusTracks(get("tracks/trending/underground?limit=40")).filter { it.durationMs in 90_000..480_000 }.take(PAGE)
 
-    /** Newest uploads. Mixes over 12 minutes and tracks without a cover are left out. */
+    /** Newest uploads. Snippets, mixes and tracks without a cover are left out. */
     suspend fun latest() = audiusTracks(get("tracks/latest?limit=40"))
-        .filter { it.artwork.isNotEmpty() && it.durationMs in 60_000..720_000 }.take(PAGE)
+        .filter { it.artwork.isNotEmpty() && it.durationMs in 90_000..480_000 }.take(PAGE)
 
     suspend fun topArtists() = audiusArtists(get("users/top?limit=12"))
     suspend fun trendingPlaylists() = audiusAlbums(get("playlists/trending?limit=8"))
@@ -86,7 +93,10 @@ class Archive(private val http: Http) : MusicSource {
         return Found(albums.firstOrNull()?.let { albumTracks(it.id) }.orEmpty(), albums)
     }
 
-    private val indonesia = "indonesia OR collection:yesnowave"
+    // Netlabels also publish a lot of noise and drone. The first page asks for songs.
+    private val indonesia = "(indonesia OR collection:yesnowave) AND subject:(pop OR \"indie pop\" OR folk OR acoustic OR akustik OR rock OR jazz " +
+        "OR \"hip hop\" OR electropop OR indie OR keroncong OR soul OR reggae OR dangdut) AND NOT subject:(noise OR drone OR experimental OR grindcore " +
+        "OR cybergrind OR electroacoustic OR ambient OR soundscape OR improvisation OR \"field recordings\" OR metal OR hardcore OR podcast OR \"avant garde\")"
     suspend fun trendingIndonesia() = items(indonesia, "week desc")
     suspend fun newIndonesia() = items(indonesia, "publicdate desc")
 }
@@ -100,7 +110,7 @@ class Commons(private val http: Http) : MusicSource {
                     "&prop=videoinfo&viprop=url%7Csize%7Cmime%7Cextmetadata" +
                     "&viextmetadatafilter=Artist%7CLicenseShortName%7CObjectName",
             ),
-        ).filter { it.durationMs >= 20_000 }, // shorter files are mostly pronunciations and sound effects
+        ).filter { it.durationMs >= 60_000 }, // shorter files are pronunciations, sound effects and single strokes of a gong
     )
 }
 
@@ -118,7 +128,7 @@ class Openverse(private val http: Http) : MusicSource {
 
 class Jamendo(private val http: Http, private val clientId: suspend () -> String) : MusicSource {
     private suspend fun get(path: String, args: String): List<Track> {
-        val id = clientId().ifEmpty { throw IOException("Isi Client ID Jamendo di Pengaturan") }
+        val id = clientId().ifEmpty { throw IOException("Jamendo belum aktif di versi ini") }
         val json = http.json("https://api.jamendo.com/v3.0/$path/?client_id=${enc(id)}&format=json&audioformat=mp32&$args")
         val headers = json.optJSONObject("headers")
         if (headers?.optString("status") != "success") throw IOException(headers?.optString("error_message") ?: "Jawaban tidak terbaca")
