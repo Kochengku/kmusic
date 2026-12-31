@@ -238,7 +238,8 @@ def lyrics_by_tapping():
     wait("Baris ini mulai"); time.sleep(2)
     tap("Baris ini mulai"); time.sleep(2); tap("Baris ini mulai")
     time.sleep(2)
-    assert not find("Cocokkan waktu") and find("Baris dua"), "the tapped times were not saved"
+    # The keyboard may "correct" a word, so only the end of the line is certain.
+    assert not find("Cocokkan waktu") and find("dua", exact=False), "the tapped times were not saved"
     shot("lyrics")
     sh("input keyevent KEYCODE_BACK")
     return "two lines timed by tapping"

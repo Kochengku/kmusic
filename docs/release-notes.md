@@ -8,6 +8,7 @@ Kmusic 1.2.0 membuat lagu populer terus berbunyi selagi kamu menjelajah, menamba
 - Lirik: tempel sekali, lalu ketuk sambil mendengarkan supaya setiap baris mengikuti lagu. Lirik dengan waktu (format LRC) langsung cocok.
 - Studio: pilih bagian lagu 5, 8, atau 15 detik, dan liriknya tampil di atas foto sesuai bagian itu dalam tiga gaya.
 - Studio: dua bingkai baru (Piringan Hitam dan Kartu Lirik) dan lima nuansa foto.
+- Jamendo langsung aktif. Kamu tidak perlu lagi mengisi Client ID.
 - Timer tidur 15, 30, atau 60 menit.
 
 **Yang diperbaiki**
