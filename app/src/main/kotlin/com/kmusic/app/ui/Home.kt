@@ -84,6 +84,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import com.kmusic.app.data.HttpError
+import com.kmusic.app.data.YouTubeError
 import com.kmusic.app.data.Video
 import com.kmusic.app.data.VideoAsk
 import kotlin.math.abs
@@ -104,7 +106,9 @@ data class HomeState(
     /** Charts of YouTube by country. Empty without a key or without the user's consent. */
     val charts: Map<String, List<Video>> = emptyMap(),
 ) {
-    val offline get() = listOf(indonesia, global, fresh, artists, playlists, discover, newIndonesia).all { it != null && it.isEmpty() } && charts.isEmpty()
+    /** No source of songs answered; [charts] may still come from the cache. */
+    val empty get() = listOf(indonesia, global, fresh, artists, playlists, discover, newIndonesia).all { it != null && it.isEmpty() }
+    val offline get() = empty && charts.isEmpty()
 }
 
 class HomeVm(private val library: Library, private val prefs: StateFlow<Prefs?>) : ViewModel() {
@@ -125,8 +129,13 @@ class HomeVm(private val library: Library, private val prefs: StateFlow<Prefs?>)
                 if (on) coroutineScope {
                     listOf("ID", "KR", "US").forEach { region ->
                         launch {
-                            val list = attempt { library.youtube.load(VideoAsk.Trending(region), "").videos }.getOrDefault(emptyList())
-                            if (list.isNotEmpty()) state.update { it.copy(charts = it.charts + (region to list)) }
+                            untilOnline {
+                                val answer = attempt { library.youtube.load(VideoAsk.Trending(region), "").videos }
+                                val list = answer.getOrDefault(emptyList())
+                                if (list.isNotEmpty()) state.update { it.copy(charts = it.charts + (region to list)) }
+                                // Asking again helps against a lost connection, not against a refusal.
+                                answer.exceptionOrNull().let { it == null || it is HttpError || it is YouTubeError }
+                            }
                         }
                     }
                 }
@@ -135,15 +144,7 @@ class HomeVm(private val library: Library, private val prefs: StateFlow<Prefs?>)
         viewModelScope.launch {
             combine(disabled, tries) { off, _ -> off }.collectLatest { off ->
                 state.update { HomeState(charts = it.charts) }
-                var wait = 1_000L
-                while (true) {
-                    load(off)
-                    if (!state.value.offline) break
-                    // The network may only be a moment away. Keep trying, but never while the page is out of sight.
-                    delay(wait)
-                    wait = (wait * 3).coerceAtMost(30_000)
-                    state.subscriptionCount.first { it > 0 }
-                }
+                untilOnline { load(off); !state.value.empty }
             }
         }
         viewModelScope.launch {
@@ -152,6 +153,16 @@ class HomeVm(private val library: Library, private val prefs: StateFlow<Prefs?>)
                     val list = if (genre == null) emptyList() else attempt { library.audius.trending(genre) }.getOrDefault(emptyList())
                     recommended.value = genre.orEmpty() to list
                 }
+        }
+    }
+
+    /** The network may only be a moment away. Keeps trying, but never while the page is out of sight. */
+    private suspend fun untilOnline(done: suspend () -> Boolean) {
+        var wait = 1_000L
+        while (!done()) {
+            delay(wait)
+            wait = (wait * 3).coerceAtMost(30_000)
+            state.subscriptionCount.first { it > 0 }
         }
     }
 

@@ -681,6 +681,20 @@ def slow_network():
         adb("emu", "network", "delay", "none")
 
 
+def comes_back_online():
+    """Opened without a connection, the page must fill itself once there is one."""
+    sh("svc wifi disable; svc data disable")
+    try:
+        time.sleep(4)
+        fresh()
+        wait("Musik belum bisa dimuat", 30)
+    finally:
+        sh("svc wifi enable; svc data enable")
+    wait(TOP, 75)
+    scroll_to("Trending global")
+    return "the home page filled itself"
+
+
 def offline():
     sh("svc wifi disable; svc data disable")
     time.sleep(4)
@@ -1034,7 +1048,7 @@ GROUPS = {
              now_playing_and_queue, playlist, restore_after_kill, recents_and_recommendations, memory_and_cpu, rests_when_idle],
     "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik")],
     "faults": [launch_cold, stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
-               slow_network, offline],
+               slow_network, offline, comes_back_online],
     "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
     "studio": [local_ogg, local_file, studio_open, studio_jpg_and_mp4, studio_share],
