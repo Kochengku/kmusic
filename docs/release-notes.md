@@ -5,7 +5,7 @@ Kmusic 1.1.0 merombak tampilan, menghidupkan animasi, dan menjadikan lagu popule
 - Ikon dan warna baru, dengan cahaya latar yang mengikuti warna sampul lagu.
 - Animasi di seluruh aplikasi: sampul terbang dari pemutar kecil ke pemutar besar, garis lagu bergelombang, geser sampul untuk ganti lagu, dan tarik ke bawah untuk menutup.
 - YouTube diputar langsung di Kmusic dan lanjut sendiri ke lagu berikutnya. Video yang dilarang pemiliknya untuk aplikasi lain dilewati.
-- Beranda dibuka dengan Trending Indonesia, hits dunia, dan K-pop.
+- Beranda dibuka dengan Trending Indonesia, hits dunia, dan tangga lagu Korea.
 - Kunci YouTube sudah dibawa aplikasi. Kamu tidak perlu mengisi apa pun.
 
 **Yang diperbaiki**

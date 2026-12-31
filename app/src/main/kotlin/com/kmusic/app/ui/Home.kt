@@ -244,7 +244,7 @@ fun HomeScreen() {
                 }
             }
             clips("Hits dunia", state.charts["US"])
-            clips("K-pop yang sedang naik", state.charts["KR"])
+            clips("Trending Korea", state.charts["KR"])
             if (state.offline) {
                 item(key = "offline") {
                     Notice(

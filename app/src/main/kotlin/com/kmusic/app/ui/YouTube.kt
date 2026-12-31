@@ -195,7 +195,7 @@ fun VideoCard(video: Video, modifier: Modifier = Modifier, large: Boolean = fals
         Row(Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp)) {
             if (rank != null) Text("$rank", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
             Column {
-                Text(video.title, style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(video.title, style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall, maxLines = 2, minLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis)
                 Text(video.channel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

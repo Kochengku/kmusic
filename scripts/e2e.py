@@ -582,10 +582,10 @@ def jamendo_bad_key_is_explained():
     tap("Simpan")
     search("piano")
     wait("Jamendo: ", 25, exact=False)
-    time.sleep(4)
-    assert find("Pilihan untuk", exact=False) or find("Artis") or find("Lagu"), "a broken source hid the others"
+    said = find("Jamendo: ", exact=False)[0]
     shot("source_error")
-    return find("Jamendo: ", exact=False)[0]
+    scroll_to("Lagu")  # the songs of the other sources, below those of YouTube
+    return said
 
 
 def area_shades():

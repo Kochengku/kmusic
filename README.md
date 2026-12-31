@@ -6,7 +6,7 @@ Pemutar musik gratis untuk Android 8 ke atas: lagu populer dari YouTube dan musi
 
 ## Fitur
 
-- Trending Indonesia, hits dunia, dan K-pop dari YouTube, diputar langsung di aplikasi dan lanjut sendiri ke lagu berikutnya.
+- Trending Indonesia, hits dunia, dan tangga lagu Korea dari YouTube, diputar langsung di aplikasi dan lanjut sendiri ke lagu berikutnya.
 - Satu pencarian untuk semua sumber, dengan filter per sumber. Sumber yang mati tidak menghalangi yang lain.
 - Lagu dari sumber selain YouTube tetap berjalan saat aplikasi ditutup dan layar mati, dengan kontrol di notifikasi dan layar kunci.
 - Dynamic Island: pil kecil di atas aplikasi lain, bisa diperbesar. Mati secara bawaan dan hanya muncul jika kamu memberi izin.
