@@ -1,22 +1,24 @@
-Rilis pertama Kmusic, pemutar musik gratis tanpa akun, iklan, atau pelacak. Berjalan di Android 8.0 ke atas.
+Kmusic 1.1.0 merombak tampilan, menghidupkan animasi, dan menjadikan lagu populer sebagai isi utama.
 
-**Yang bisa dilakukan**
+**Yang baru**
 
-- Mencari lagu di Audius, Internet Archive, Wikimedia Commons, Openverse, dan Jamendo sekaligus.
-- Memutar musik di latar belakang dan saat layar mati, dengan kontrol di notifikasi dan layar kunci.
-- Menonton video musik YouTube di pemutar resminya: pencarian, playlist publik, dan Trending Music.
-- Menampilkan Dynamic Island di atas aplikasi lain, bila kamu mengizinkannya.
-- Membuat foto dan video musik di Studio dengan delapan bingkai.
-- Menyimpan playlist, lagu disukai, riwayat, dan memutar file musik dari HP.
+- Ikon dan warna baru, dengan cahaya latar yang mengikuti warna sampul lagu.
+- Animasi di seluruh aplikasi: sampul terbang dari pemutar kecil ke pemutar besar, garis lagu bergelombang, geser sampul untuk ganti lagu, dan tarik ke bawah untuk menutup.
+- YouTube diputar langsung di Kmusic dan lanjut sendiri ke lagu berikutnya. Video yang dilarang pemiliknya untuk aplikasi lain dilewati.
+- Beranda dibuka dengan Trending Indonesia, hits dunia, dan K-pop.
+- Kunci YouTube sudah dibawa aplikasi. Kamu tidak perlu mengisi apa pun.
+
+**Yang diperbaiki**
+
+- Musik bising, drone, potongan pendek, dan rekaman mix satu jam tidak lagi mengisi beranda.
+- Rekaman di bawah satu menit tidak lagi muncul di hasil Wikimedia Commons dan YouTube.
 
 **Yang perlu diketahui**
 
-- Mencari di YouTube memerlukan API key gratis milikmu, dan mencari di Jamendo memerlukan Client ID gratis. Caranya ada di README. Menempel tautan YouTube tidak memerlukan kunci.
 - Video YouTube berhenti saat kamu keluar dari Kmusic. Itu aturan YouTube.
-- Pencarian, playlist, dan Trending YouTube belum diuji dengan API key sungguhan, dan pemutaran videonya belum diuji di HP. Yang sudah diuji: pemutar resminya tampil, video tidak berjalan di latar belakang, dan kunci yang salah dijelaskan.
-- Wikimedia Commons kadang membatasi permintaan. Kmusic memberi tahu saat itu terjadi, dan sumber lain tetap jalan.
+- Jatah pencarian YouTube dipakai bersama semua pengguna dan kembali penuh setiap sore. Beranda dan Trending tidak terpengaruh.
 - Video dari Studio tidak bersuara.
 
 **Memasang**
 
-Unduh `Kmusic-1.0.0.apk`, buka, lalu izinkan pemasangan dari sumber ini jika Android bertanya. Berkas `-debug.apk` hanya untuk pengembang.
+Unduh `Kmusic-1.1.0.apk`, buka, lalu izinkan pemasangan dari sumber ini jika Android bertanya. Versi 1.0.0 langsung diperbarui dan koleksimu tetap ada. Berkas `-debug.apk` hanya untuk pengembang.

@@ -1,13 +1,14 @@
 # Kmusic
 
-Pemutar musik bebas untuk Android 8 ke atas. Tanpa akun, iklan, dan pelacak.
+Pemutar musik gratis untuk Android 8 ke atas: lagu populer dari YouTube dan musik bebas dari seluruh dunia. Tanpa akun dan pelacak.
 
 **[Unduh APK terbaru](https://github.com/Kochengku/kmusic/releases/latest)**
 
 ## Fitur
 
+- Trending Indonesia, hits dunia, dan K-pop dari YouTube, diputar langsung di aplikasi dan lanjut sendiri ke lagu berikutnya.
 - Satu pencarian untuk semua sumber, dengan filter per sumber. Sumber yang mati tidak menghalangi yang lain.
-- Lagu tetap berjalan saat aplikasi ditutup dan layar mati, dengan kontrol di notifikasi dan layar kunci.
+- Lagu dari sumber selain YouTube tetap berjalan saat aplikasi ditutup dan layar mati, dengan kontrol di notifikasi dan layar kunci.
 - Dynamic Island: pil kecil di atas aplikasi lain, bisa diperbesar. Mati secara bawaan dan hanya muncul jika kamu memberi izin.
 - Studio: gabungkan foto dan lagu dalam delapan bingkai, simpan sebagai PNG, JPG, atau video MP4 yang bergerak mengikuti lagunya.
 - Playlist, lagu disukai, riwayat, antrean, acak, ulangi, dan file musik dari HP.
@@ -21,24 +22,31 @@ Pemutar musik bebas untuk Android 8 ke atas. Tanpa akun, iklan, dan pelacak.
 | Internet Archive | Rilisan netlabel berlisensi Creative Commons, termasuk dari Indonesia | Tidak |
 | Wikimedia Commons | Domain publik dan Creative Commons | Tidak |
 | Openverse | Katalog Jamendo dan Creative Commons | Tidak, tetapi dibatasi 10 pencarian baru per hari |
-| Jamendo | Katalog lengkap Jamendo dan liriknya | Client ID gratis milikmu |
-| YouTube | Pencarian video musik dan playlist publik, Trending Music, dan penjelajahan lewat YouTube Data API v3. Diputar di pemutar resmi YouTube | Ya, untuk mencari. Menempel tautan tidak perlu |
+| Jamendo | Katalog lengkap Jamendo dan liriknya | Client ID, dari pembuat APK atau diisi di Pengaturan |
+| YouTube | Pencarian video musik dan playlist publik, Trending Music, dan penjelajahan lewat YouTube Data API v3. Diputar di pemutar resmi YouTube | Sudah dibawa APK. Pengguna tidak mengisi apa pun |
 | File lokal | Lagu yang kamu pilih dari HP | Tidak |
 
 Yang sengaja tidak bisa dilakukan:
 
 - **YouTube berhenti saat aplikasi ditutup.** Aturan YouTube melarang pemutaran di latar belakang.
-- **Lagu label besar tidak ada.** Sumber musik bebas memang tidak memilikinya. Video resminya bisa ditonton lewat YouTube.
+- **Lagu label besar hanya lewat YouTube.** Sumber musik bebas memang tidak memilikinya.
 - **Internet Archive hanya menampilkan netlabel berlisensi.** Bagian unggahan umumnya berisi banyak lagu tanpa izin.
 - **Video dari Studio tidak bersuara.** Banyak lisensi melarang lagu dipasang ke video.
 
-### API key YouTube
+### Kunci milik pembuat APK
+
+Pengguna tidak perlu mengisi kunci. Pembuat APK menyimpannya sebagai secret GitHub, lalu kunci itu ikut di dalam APK.
+
+**YouTube (`KMUSIC_YOUTUBE_KEY`)**
 
 1. Di [Google Cloud Console](https://console.cloud.google.com/), buat proyek dan aktifkan **YouTube Data API v3**.
-2. Buat API key, lalu batasi hanya untuk YouTube Data API v3.
-3. Isi di Pengaturan > API key YouTube. Kunci hanya disimpan di HP-mu.
+2. Buat API key. Di *API restrictions* pilih hanya YouTube Data API v3.
+3. Di *Application restrictions* pilih *Android apps*, lalu isi paket `com.kmusic.app` dan sidik jari SHA-1 tanda tangan rilismu. Langkah ini wajib: siapa pun bisa membaca kunci dari dalam APK.
+4. Simpan dengan `gh secret set KMUSIC_YOUTUBE_KEY`.
 
-Jatah gratisnya 100 pencarian per hari. Hasil pencarian yang sama dipakai ulang selama 24 jam, disimpan paling lama tujuh hari, dan halaman Trending tidak memakai jatah pencarian.
+Satu kunci mendapat 100 pencarian per hari untuk semua pengguna bersama-sama. Pencarian yang sama dipakai ulang selama 24 jam, dan halaman Trending tidak memakai jatah itu. Untuk jatah lebih besar, ajukan [audit kuota YouTube](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits).
+
+**Jamendo (`KMUSIC_JAMENDO_ID`, opsional)**: Client ID gratis dari [devportal.jamendo.com](https://devportal.jamendo.com). Tanpa secret ini, pengguna bisa mengisinya sendiri di Pengaturan.
 
 ## Memasang
 
@@ -61,7 +69,7 @@ Uji emulator punya delapan kelompok: `core`, `sources`, `faults`, `youtube`, `sy
 
 APK rilis ditandatangani di GitHub Actions memakai dua secret, `KMUSIC_KEYSTORE_BASE64` (berkas PKCS12, alias `kmusic`) dan `KMUSIC_KEYSTORE_PASSWORD`. Tanpa keduanya, `assembleRelease` menghasilkan APK tanpa tanda tangan yang tidak bisa dipasang.
 
-Secret `KMUSIC_YOUTUBE_KEY` bersifat opsional. Jika ada, kunci itu ikut di dalam APK sebagai kunci bersama, jadi batasi di Google Cloud ke paket `com.kmusic.app` beserta sidik jari SHA-1 tanda tangannya. Uji pencarian YouTube yang sebenarnya juga hanya berjalan bila secret ini ada.
+Uji pencarian YouTube yang sebenarnya hanya berjalan bila secret `KMUSIC_YOUTUBE_KEY` ada.
 
 Tag `v*` membuat rilis baru, tetapi hanya setelah semua uji emulator lulus.
 
