@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 PKG = "com.kmusic.app"
 GROUP = sys.argv[1]
 LIVE = os.environ.get("KMUSIC_LIVE_YOUTUBE") == "true"
+JAMENDO = os.environ.get("KMUSIC_LIVE_JAMENDO") == "true"
 TOP = "Trending Indonesia" if LIVE else "Trending global"  # the first section of the home page
 SKIP = "skipped: "
 OUT = f"e2e-out/{GROUP}"
@@ -265,7 +266,7 @@ def test(fn):
             adb("wait-for-device")
             adb("pull", "/data/anr", f"{OUT}/anr_{fn.__name__}")
         # The next test starts from the app's own first page, whatever this one left behind.
-        sh(f"wm dismiss-keyguard; cmd statusbar collapse; am force-stop com.google.android.documentsui; am force-stop com.android.documentsui; am force-stop {PKG}")
+        sh(f"input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; cmd statusbar collapse; am force-stop com.google.android.documentsui; am force-stop com.android.documentsui; am force-stop {PKG}")
         start()
     results.append(dict(test=fn.__name__, ok=ok, note=str(note)[:900], seconds=round(time.time() - begin)))
     print(("PASS " if ok else "FAIL ") + fn.__name__, note, flush=True)
@@ -301,7 +302,9 @@ def home_sections_have_real_music():
 
 def play_from_home_and_background():
     tab("Beranda")
-    for _ in range(9):
+    for _ in range(40):
+        if find("Mau dengar apa?"):
+            break
         swipe(-0.25)
     scroll_to("Trending global")
     tap_song(first_song())
@@ -600,8 +603,14 @@ def archive_album():
     return f"{first[:60]}; shuffle reached {len(heard)} of {count} songs without a repeat"
 
 
-def jamendo_bad_key_is_explained():
+def jamendo():
+    """With the owner's ID in the app nobody is asked for one and its songs play; without it a wrong ID is explained."""
     tab("Pengaturan")
+    if JAMENDO:
+        scroll_to("Jamendo")
+        swipe(0.2)
+        assert not find("Client ID Jamendo"), "users are still asked for an ID"
+        return stream("Jamendo", "acoustic")()
     scroll_to("Client ID Jamendo")
     tap("Client ID Jamendo")
     box = next(n for n in nodes() if n[3] == "android.widget.EditText")[2]
@@ -1129,7 +1138,7 @@ GROUPS = {
     "core": [launch_cold, home_sections_have_real_music, play_from_home_and_background, screen_off, notification_controls, audio_focus,
              now_playing_and_queue, lyrics_by_tapping, playlist, restore_after_kill, recents_and_recommendations, memory_and_cpu, rests_when_idle],
     "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik")],
-    "faults": [launch_cold, stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo_bad_key_is_explained,
+    "faults": [launch_cold, stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo,
                slow_network, offline, comes_back_online],
     "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],

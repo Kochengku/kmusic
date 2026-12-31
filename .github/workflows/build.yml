@@ -100,6 +100,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         env:
           KMUSIC_LIVE_YOUTUBE: ${{ secrets.KMUSIC_YOUTUBE_KEY != '' }}
+          KMUSIC_LIVE_JAMENDO: ${{ secrets.KMUSIC_JAMENDO_ID != '' }}
         with:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}

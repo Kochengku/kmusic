@@ -127,6 +127,6 @@ class Videos(private val say: (String) -> Unit, private val record: (Track) -> U
 /** Codes of YouTube's player: 2 and 5 are faults, 100 is gone, 101 and 150 are refused outside YouTube (by the owner, or because YouTube wants a sign-in), 153 means it does not know the app. */
 fun videoError(code: Int) = when (code) {
     100 -> "Video ini sudah dihapus atau dibuat privat"
-    101, 150 -> "Pemiliknya tidak mengizinkan lagu ini diputar di sini"
+    101, 150 -> "Lagu ini tidak bisa diputar di sini"
     else -> "Lagu ini gagal diputar (kode $code)"
 }

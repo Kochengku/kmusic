@@ -1,5 +1,7 @@
 package com.kmusic.app.ui
 
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -57,6 +59,7 @@ fun LyricsCard(track: Track, position: () -> Long, playing: Boolean, seek: (Long
     var editing by rememberSaveable(track.key) { mutableStateOf(false) }
     // Times tapped so far, or null when nobody is tapping.
     var taps by remember(track.key) { mutableStateOf<List<Long>?>(null) }
+    val view = remember { BringIntoViewRequester() }
     fun save(value: String) { app.scope.launch { library.saveLyrics(track, value); version++ } }
 
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -66,13 +69,15 @@ fun LyricsCard(track: Track, position: () -> Long, playing: Boolean, seek: (Long
             TextButton({ taps = null; editing = true }) { Text(if (lines.isEmpty()) "Tambah lirik" else "Ubah") }
         }
         val done = taps
+        // The button has to be under the thumb at once; the card usually starts below the edge.
+        if (done != null) LaunchedEffect(Unit) { delay(150); view.bringIntoView() }
         when {
             lines.isEmpty() -> Text("Belum ada lirik untuk lagu ini. Tempel sekali, lalu tersimpan di HP ini.", style = MaterialTheme.typography.bodyMedium, color = Quiet)
             done != null -> {
                 Text("Tekan tombol tepat saat baris ini mulai dinyanyikan (${done.size + 1} dari ${lines.size})", style = MaterialTheme.typography.bodySmall, color = Quiet)
                 Text(lines[done.size].text, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.headlineSmall)
                 lines.getOrNull(done.size + 1)?.let { Text(it.text, style = MaterialTheme.typography.bodyLarge, color = Quiet) }
-                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.bringIntoViewRequester(view).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button({
                         val all = done + position()
                         if (all.size < lines.size) taps = all

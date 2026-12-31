@@ -375,7 +375,7 @@ class StudioRenderer(
         val soft = (255 * fade).toInt()
         fun put(value: CharSequence, big: Float, color: Int, middle: Float, above: Boolean? = null) = withSave {
             if (value.isEmpty()) return@withSave
-            text.setShadowLayer(20f, 0f, 3f, Color.argb(Color.alpha(color) * 3 / 4, 0, 0, 0))
+            text.setShadowLayer(26f, 0f, 3f, Color.argb(Color.alpha(color) * 9 / 10, 0, 0, 0))
             val block = paragraph(value, big, color)
             translate(80f, if (above == null) middle - block.height / 2f else if (above) middle - block.height else middle)
             block.draw(this)
@@ -389,7 +389,7 @@ class StudioRenderer(
                 // A dark accent would disappear on the photo.
                 val bright = ColorUtils.blendARGB(s.accent, Color.WHITE, if (ColorUtils.calculateLuminance(s.accent) < 0.35) 0.6f else 0.1f)
                 words.setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(bright, soft)), 0, sung, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                put(words, size, Color.argb((soft * 0.55f).toInt(), 255, 255, 255), y)
+                put(words, size, Color.argb((soft * 0.78f).toInt(), 255, 255, 255), y)
             }
             LyricStyle.STACK -> {
                 put(current.text, size, Color.WHITE, y)

@@ -180,7 +180,7 @@ private val Privacy = listOf(
     "YouTube" to "Fitur YouTube memakai YouTube API Services dan baru aktif setelah kamu menyetujuinya. Dengan memakainya kamu terikat Ketentuan Layanan YouTube, https://www.youtube.com/t/terms. Google memproses data sesuai Kebijakan Privasi Google, https://policies.google.com/privacy. Pemutar YouTube dapat menyimpan cookie dan menampilkan iklan. Kmusic tidak meminta akses ke akun Google-mu, dan hasil pencarian YouTube disimpan di HP paling lama tujuh hari.",
     "Foto dan file" to "Kmusic hanya membuka foto dan lagu yang kamu pilih lewat pemilih file Android. Foto di Studio diolah di HP ini dan tidak pernah diunggah.",
     "Izin" to "Internet untuk memutar musik, layanan media agar lagu tetap berjalan saat layar mati, dan izin tampil di atas aplikasi lain hanya jika kamu menyalakan Dynamic Island.",
-    "Kunci API" to "Kmusic membawa kuncinya sendiri, jadi kamu tidak perlu mengisinya. Client ID Jamendo yang kamu isi hanya disimpan di HP ini dan hanya dikirim ke Jamendo.",
+    "Kunci API" to "Kmusic membawa kuncinya sendiri, jadi kamu tidak perlu mengisinya. Client ID Jamendo yang pernah kamu isi hanya disimpan di HP ini dan hanya dikirim ke Jamendo.",
 )
 
 private val Licenses = listOf(
