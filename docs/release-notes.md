@@ -14,6 +14,7 @@ Kmusic 1.2.0 membuat lagu populer terus berbunyi selagi kamu menjelajah, menamba
 **Yang diperbaiki**
 
 - "Pilih lagu" di Studio kosong walaupun lagu sudah diputar. Lagu populer sekarang tercatat di riwayat, bisa disukai, dan masuk playlist.
+- Sumber musik tidak lagi cepat menyerah di sinyal lemah, dan server yang sibuk dicoba sekali lagi.
 - Sumber yang sedang tidak menjawab tidak lagi memenuhi hasil pencarian dengan pesan merah.
 
 **Yang perlu diketahui**

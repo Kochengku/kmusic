@@ -24,7 +24,8 @@ class Http(private val context: Context) {
 
     private val client = OkHttpClient.Builder()
         .cache(cache)
-        .callTimeout(25, TimeUnit.SECONDS)
+        // On a weak signal an answer may take long; it is given up only when nothing arrives any more.
+        .connectTimeout(20, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", USER_AGENT).build()) }
         .addNetworkInterceptor { chain ->
             val response = chain.proceed(chain.request())
@@ -81,7 +82,14 @@ class Http(private val context: Context) {
 
     private suspend fun load(client: OkHttpClient, request: Request): JSONObject = runInterruptible(Dispatchers.IO) {
         try {
-            read(client, request)
+            try {
+                read(client, request)
+            } catch (e: HttpError) {
+                // Busy for a moment is no failure yet. Openverse's 429 lasts for the day, so it is not asked again.
+                if (e.code !in 500..504 && (e.code != 429 || request.url.host == "api.openverse.org")) throw e
+                Thread.sleep(1_500)
+                read(client, request)
+            }
         } catch (e: IOException) {
             try {
                 read(client, request.newBuilder().cacheControl(CacheControl.FORCE_CACHE).build())
