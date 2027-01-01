@@ -10,7 +10,7 @@ data class Release(val cover: String, val preview: String)
 private val brackets = Regex("""[(\[【][^)\]】]*[)\]】]""")
 private val noise = Regex("""\b(official|music video|video|audio|mv|m/v|lyrics?|lirik|visuali[sz]er|hd|4k)\b|\b(feat|ft)\b[^-]*""", RegexOption.IGNORE_CASE)
 private val signs = Regex("""[^\p{L}\p{N}]+""")
-private val foreign = Regex("""[^\p{IsLatin}\p{N} ]+""")
+private val foreign = Regex("[^a-z0-9 ]+") // Android 8 does not know \p{IsLatin}
 
 private val accents = Regex("""\p{Mn}+""")
 

@@ -291,7 +291,7 @@ class StudioRenderer(
                 }
             }
         }
-        val rect = if (tall) RectF(264f, 380f, 816f, 1200f) else RectF(330f, 110f, 750f, 710f)
+        val rect = if (tall) RectF(288f, 400f, 792f, 1180f) else RectF(340f, 110f, 740f, 710f)
         val angle = if (has(Effect.TILT)) 14f * wave(1) else -14f
         tilted(540f, rect.centerY(), 4f * wave(1, 0.25f), angle) {
             glowFrame(rect, 28f)

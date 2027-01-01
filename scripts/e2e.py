@@ -692,13 +692,27 @@ def youtube_live():
     return "; ".join(notes)
 
 
+def open_player():
+    """A free spot: beside the close button of the large card, on the title of the bar."""
+    shut, after = wait("Tutup pemutar")[2], wait("Berikutnya")[2]
+    bar = abs(shut[1] - after[1]) < 60
+    sh(f"input tap {shut[0] - (380 if bar else 60)} {(shut[1] + shut[3]) // 2}")
+    wait("Kecilkan pemutar")
+
+
 def song_with_cover(row):
     """The page of a song: cover, lyrics, small bar, and its rhythm in Studio. YouTube may refuse this machine, so the sound is not checked."""
     w, h = size()
     sh(f"input tap {(row[0] + row[2]) // 2} {(row[1] + row[3]) // 2}")
-    wait("Kecilkan pemutar")
-    time.sleep(3)
+    # YouTube takes this machine for a robot after a moment, and then the cover steps aside. Until then it is there.
+    time.sleep(0.9)
     shot("youtube_cover")
+    sh("input tap 75 144")
+    time.sleep(0.6)
+    shot("youtube_cover_bar")
+    open_player()
+    time.sleep(3)
+    shot("youtube_open")
     for _ in range(8):
         if find("Lirik"):
             break
@@ -715,14 +729,8 @@ def song_with_cover(row):
     tap("Kecilkan pemutar")
     time.sleep(1)
     shot("youtube_bar")
-    for _ in range(4):
-        x, y = find("Tutup pemutar")[2][0], find("Tutup pemutar")[2]
-        sh(f"input tap {x - 350} {(y[1] + y[3]) // 2}")
-        wait("Kecilkan pemutar")
-        if find("Pakai di Studio"):
-            break
-        tap("Kecilkan pemutar")
-    tap("Pakai di Studio")
+    open_player()
+    wait("Pakai di Studio"); tap("Pakai di Studio")
     wait("Lagu dikenali", 40, exact=False)
     shot("youtube_studio")
     tap("Tutup pemutar")
@@ -762,9 +770,7 @@ def youtube_foreground_only():
     time.sleep(2)
     shot("youtube_small")
     assert before == loads() == 1, f"the player was loaded again: {before}, {loads()}"
-    x, y = find("Tutup pemutar")[2][0], find("Tutup pemutar")[2]
-    sh(f"input tap {x - 350} {(y[1] + y[3]) // 2}")
-    wait("Kecilkan pemutar")
+    open_player()
     sh("input keyevent KEYCODE_HOME")
     time.sleep(3)
     sh("input keyevent KEYCODE_SLEEP")
