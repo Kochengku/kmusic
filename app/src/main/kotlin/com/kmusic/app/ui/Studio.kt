@@ -74,7 +74,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -452,8 +452,9 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
             }) { Text(if (together) "Hentikan lagu" else "Dengarkan dengan lagunya") }
         }
 
-        if (renderer != null) PrimaryScrollableTabRow(part.ordinal, Modifier.padding(top = 16.dp), edgePadding = 12.dp, containerColor = Color.Transparent) {
-            Step.entries.forEach { Tab(part == it, { part = it }, text = { Text(it.label) }) }
+        if (renderer != null) PrimaryTabRow(part.ordinal, Modifier.padding(top = 16.dp), containerColor = Color.Transparent) {
+            // Without the usual side padding all five fit, so the way to save is never out of sight.
+            Step.entries.forEach { Tab(part == it, { part = it }, Modifier.heightIn(min = 48.dp)) { Text(it.label, maxLines = 1, softWrap = false) } }
         }
         if (renderer != null && part == Step.SONG) {
             SectionTitle(if (song == null) "Pilih lagunya" else "Lagu", state.beat.label)
@@ -578,7 +579,7 @@ private fun AlbumsSection(state: StudioState, vm: StudioVm) {
                     else Glyph(R.drawable.ic_add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val first = floating && i == 0 && card == null && state.track != null
-                Text(card?.title ?: if (first) state.spec.title else "Album ${i + 1}", Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                Text(card?.title ?: if (first) state.spec.title else "Album ${i + 1}", Modifier.padding(start = 6.dp, top = 4.dp, end = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

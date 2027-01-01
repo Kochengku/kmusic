@@ -88,8 +88,15 @@ def size():
     return w, h
 
 
+def hide_keyboard():
+    if "mInputShown=true" in sh("dumpsys input_method"):
+        sh("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+
+
 def swipe(up=0.45):
     w, h = size()
+    sh("cmd statusbar collapse")  # on a slow machine a swipe down can open it
     sh(f"input swipe {w // 2} {int(h * 0.7)} {w // 2} {int(h * (0.7 - up))} 350")
     time.sleep(0.8)
 
@@ -188,6 +195,7 @@ def first_song(seconds=40):
         n = next((n for n in nodes() if n[1].startswith("Pilihan untuk") and n[2][3] < h * 0.78), None)
         if n:
             return n
+        hide_keyboard()  # it can come late, and a swipe over it types
         swipe(0.25)
     raise AssertionError(f"no song on screen; saw {[t or d for t, d, *_ in nodes() if t or d][:40]}")
 
@@ -232,6 +240,10 @@ def lyrics_by_tapping():
             return "this song already has lyrics from the open collection"
         sh(f"input swipe {w // 2} {int(h * 0.86)} {w // 2} {int(h * 0.55)} 400")
         time.sleep(1)
+        for _ in range(20):
+            if not find("Mencari lirik"):
+                break
+            time.sleep(1)
     tap("Tambah lirik")
     wait("Tempel lirik di sini")
     type_lines("Tempel lirik di sini", "Baris satu", "Baris dua")
@@ -1150,12 +1162,6 @@ def type_lines(field, *lines):
     time.sleep(1)
 
 
-def hide_keyboard():
-    if "mInputShown=true" in sh("dumpsys input_method"):
-        sh("input keyevent KEYCODE_BACK")
-        time.sleep(1)
-
-
 def studio_lyrics():
     step("Lirik")
     scroll_to("Lirik bagian ini")
@@ -1227,12 +1233,12 @@ def save_templates(names, head="Bingkai"):
             if n and n[2][3] < h * 0.72:
                 break
             swipe(0.2)
-        for i in range(18):  # to the end of the row, then back
+        for i in range(24):  # to the end of the row, then back
             n = find(name)
             if n and n[2][0] > 0 and n[2][2] < w:
                 break
             y = find(head)[2][3] + 90
-            a, b = (0.7, 0.45) if i < 8 else (0.45, 0.7)
+            a, b = (0.8, 0.45) if i < 12 else (0.45, 0.8)
             sh(f"input swipe {int(w * a)} {y} {int(w * b)} {y} 700")
             time.sleep(0.8)
         tap(name)

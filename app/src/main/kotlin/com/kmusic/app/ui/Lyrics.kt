@@ -68,7 +68,7 @@ fun LyricsCard(track: Track, position: () -> Long, playing: Boolean, seek: (Long
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Lirik", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             if (lines.isNotEmpty() && !lines.timed && taps == null) TextButton({ taps = emptyList(); seek(0) }) { Text("Cocokkan waktu") }
-            TextButton({ taps = null; editing = true }) { Text(if (lines.isEmpty()) "Tambah lirik" else "Ubah") }
+            if (found != null) TextButton({ taps = null; editing = true }) { Text(if (lines.isEmpty()) "Tambah lirik" else "Ubah") }
         }
         val done = taps
         // The button has to be under the thumb at once; the card usually starts below the edge.
