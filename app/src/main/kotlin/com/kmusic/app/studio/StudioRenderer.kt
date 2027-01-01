@@ -44,12 +44,14 @@ import kotlin.random.Random
  * All sizes are for a 1080 wide page; [draw] scales the canvas to fit. Not thread safe: use one per thread.
  */
 class StudioRenderer(
-    private val context: Context, private val photo: Bitmap, private val cover: Bitmap?, private val envelope: FloatArray?,
-    /** Four pictures for the frame that stands between albums; without them the cover or the photo itself. */
+    private val context: Context, private val photo: Bitmap, cover: Bitmap?, private val envelope: FloatArray?,
+    /** Four pictures of the user's choice for the frame that stands between albums; without them the cover of the song. */
     private val albums: List<Bitmap>,
 ) {
     private val soft = blurred(photo)
     private val tint = dominantColor(photo)
+    /** The place of an album never shows the user's photo. */
+    private val cover = cover ?: blankCover(tint)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
@@ -286,7 +288,7 @@ class StudioRenderer(
                 tilted(x, y, -row * 5f, -side * 30f) {
                     shadow(r, 18f)
                     sleeve(r, 18f, 8, side * 2.2f)
-                    image(albums.getOrNull(i) ?: cover ?: photo, r, 18f)
+                    image(albums.getOrNull(i) ?: cover, r, 18f)
                     edge(r, 18f)
                 }
             }
@@ -454,7 +456,7 @@ class StudioRenderer(
         val pad = 36f + inset
         val size = 128f
         val art = RectF(p.left + pad, p.top + 36f, p.left + pad + size, p.top + 36f + size)
-        image(cover ?: photo, art, 24f)
+        image(cover, art, 24f)
         val x = art.right + 28f
         val w = p.right - pad - x
         label(s.title, x, p.top + 92f, w, 46f, Color.WHITE, bold = true)
@@ -764,6 +766,20 @@ class StudioRenderer(
         text.textAlign = if (center) Paint.Align.CENTER else if (end) Paint.Align.RIGHT else Paint.Align.LEFT
         drawText(TextUtils.ellipsize(value, text, maxWidth, TextUtils.TruncateAt.END).toString(), x, y, text)
     }
+}
+
+/** For a song without a cover: a colour of its own with four bars. */
+private fun blankCover(color: Int): Bitmap {
+    val out = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    Canvas(out).apply {
+        paint.shader = LinearGradient(0f, 0f, 480f, 480f, ColorUtils.blendARGB(shiftHue(color, 24f), Color.WHITE, 0.16f), shiftHue(color, -24f), Shader.TileMode.CLAMP)
+        drawPaint(paint)
+        paint.shader = null
+        paint.color = Color.argb(190, 255, 255, 255)
+        intArrayOf(110, 220, 160, 80).forEachIndexed { i, tall -> drawRoundRect(112f + i * 72f, 240f - tall / 2f, 152f + i * 72f, 240f + tall / 2f, 20f, 20f, paint) }
+    }
+    return out
 }
 
 private fun shiftHue(color: Int, degrees: Float): Int {

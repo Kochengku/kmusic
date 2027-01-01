@@ -6,11 +6,12 @@ Kmusic 1.3.0 menampilkan lagu populer seperti pemutar album, membawa liriknya, d
 - Pemutar kecil di atas menu sekarang hanya setinggi satu baris.
 - Ikon YouTube dihapus dari seluruh halaman Kmusic.
 - Lirik muncul sendiri, juga untuk lagu populer, dan mengikuti lagunya bila panjang rekamannya sama.
-- Studio: bingkai "3D Dikelilingi Album". Fotomu berdiri 3D di tengah, dua album di kiri dan dua di kanan. Pilih empat foto sendiri, atau biarkan memakai sampul lagu yang baru diputar.
+- Studio: bingkai "3D Dikelilingi Album". Fotomu berdiri 3D di tengah, dikelilingi sampul album lagu yang kamu pilih, dua di kiri dan dua di kanan. Sampulnya bisa diganti dengan foto lain.
 - Studio: video MP4 sekarang bersuara untuk file lagumu sendiri dan lagu yang lisensinya mengizinkan.
 
 **Yang diperbaiki**
 
+- Tempat sampul di semua bingkai Studio selalu berisi sampul album lagunya, bukan foto yang kamu unggah.
 - Lagu populer di Studio sekarang dikenali. Gerakannya mengikuti cuplikan resmi lagu itu, bukan irama umum.
 
 **Yang perlu diketahui**

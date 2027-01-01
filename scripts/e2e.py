@@ -734,6 +734,22 @@ def song_with_cover(row):
     wait("Lagu dikenali", 40, exact=False)
     shot("youtube_studio")
     tap("Tutup pemutar")
+    # Any picture will do as the photo; around it the cover of the record has to appear.
+    sh("screencap -p /sdcard/Pictures/foto.png; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/foto.png")
+    time.sleep(4)
+    for _ in range(4):
+        swipe(-0.3)
+    tap("Pilih foto")
+    pick_file("foto")
+    wait("Pratinjau desain", 20, exact=False)
+    scroll_to("3D Dikelilingi Album"); tap("3D Dikelilingi Album")
+    for _ in range(12):
+        if find("Pratinjau desain", exact=False):
+            break
+        swipe(-0.3)
+    time.sleep(2)
+    shot("youtube_frame")
+    tab("Cari")
     return f"lyrics found, {'timed' if timed else 'without times'}; Studio knows the song"
 
 
@@ -1192,7 +1208,7 @@ def studio_albums():
             break
         swipe(-0.3)
     scroll_to("3D Dikelilingi Album"); tap("3D Dikelilingi Album")
-    scroll_to("Pilih 4 foto album"); tap("Pilih 4 foto album")
+    scroll_to("Ganti dengan foto lain"); tap("Ganti dengan foto lain")
     time.sleep(4)
     thumbs = [n for n in nodes() if re.search(r"photo taken|media item|image/|\.jpg", n[1] + n[0], re.I)][:4]
     assert thumbs, f"picker shows {[t or d for t, d, *_ in nodes()][:30]}"

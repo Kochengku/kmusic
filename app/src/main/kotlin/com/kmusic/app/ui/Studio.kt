@@ -129,7 +129,6 @@ import com.kmusic.app.studio.saveToGallery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -157,7 +156,6 @@ data class StudioState(
 class StudioVm(private val app: App) : ViewModel() {
     val state = MutableStateFlow(StudioState())
     private var cover: Bitmap? = null
-    private var covers = emptyList<Bitmap>()
     private var envelope: FloatArray? = null
     private var voice: Pcm? = null
     private var listening: Job? = null
@@ -177,19 +175,10 @@ class StudioVm(private val app: App) : ViewModel() {
         return listOf(record, sharp(track.artwork), track.artwork).filter { it.isNotEmpty() }.distinct().firstNotNullOfOrNull { bitmap(it, 720) }
     }
 
-    /** The user's pictures first, then covers; fewer than four are shown more than once. */
+    /** Fewer than four chosen pictures are shown more than once. */
     private suspend fun renderer(photo: Bitmap): StudioRenderer {
-        val all = state.value.albums + covers
+        val all = state.value.albums
         return withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope, if (all.isEmpty()) all else List(4) { all[it % all.size] }) }
-    }
-
-    /** Until the user picks pictures, the chosen song and the last ones played lend their covers. */
-    fun loadCovers() {
-        viewModelScope.launch {
-            val songs = listOfNotNull(state.value.track) + app.library.dao.recent(20).first() + app.library.dao.liked().first()
-            covers = songs.filter { it.artwork.isNotEmpty() }.distinctBy { it.artwork }.take(4).mapNotNull { artwork(it) }
-            refresh()
-        }
     }
 
     fun albums(uris: List<Uri>) {
@@ -351,7 +340,6 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let(vm::open) }
     val albums = rememberLauncherForActivityResult(PickMultipleVisualMedia(4)) { uris -> if (uris.isNotEmpty()) vm.albums(uris) }
     val sounds = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::hear) }
-    LaunchedEffect(spec.template, state.track) { if (spec.template == Template.AROUND) vm.loadCovers() }
     val pick = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
 
     Column(Modifier.fillMaxSize().padding(sideInsets()).verticalScroll(rememberScrollState()).padding(screenPadding())) {
@@ -402,11 +390,12 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
         Chips(Template.entries, spec.template, { it.label }) { t -> vm.edit { it.with(t) } }
         if (spec.template == Template.AROUND) {
             FlowRow(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ albums.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }) { Text("Pilih 4 foto album") }
-                if (state.albums.isNotEmpty()) TextButton({ vm.albums(emptyList()) }) { Text("Pakai sampul lagu") }
+                OutlinedButton({ albums.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }) { Text("Ganti dengan foto lain") }
+                if (state.albums.isNotEmpty()) TextButton({ vm.albums(emptyList()) }) { Text("Kembali ke sampul lagu") }
             }
             Text(
-                if (state.albums.isEmpty()) "Sekarang memakai sampul lagu yang baru kamu putar." else "${state.albums.size} foto pilihanmu mengelilingi foto utama.",
+                if (state.albums.isNotEmpty()) "${state.albums.size} foto pilihanmu mengelilingi foto utama."
+                else if (state.track == null) "Pilih lagunya dulu, lalu sampul albumnya mengelilingi fotomu." else "Sampul album lagu ini mengelilingi fotomu.",
                 Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
