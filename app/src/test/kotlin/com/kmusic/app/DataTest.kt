@@ -190,7 +190,7 @@ class DataTest {
         assertEquals("jauh", pickLyrics(found, clip.copy(durationMs = 360_000))) // another length: words without times
         assertEquals("", pickLyrics(found, song("Lagu Lain", "Dewa 19", 300)))
         val record = JSONObject("""{"data":[{"title":"Kangen","duration":299,"artist":{"name":"Dewa 19"},"album":{"cover_xl":"c"},"preview":"p"}]}""").getJSONArray("data").objects()
-        assertEquals(Release("c", "p"), pickRelease(record, clip))
+        assertEquals(Release("c", "p", "Kangen", "Dewa 19", 299_000), pickRelease(record, clip))
         assertTrue(clip.copy(license = "CC BY-NC 4.0").soundAllowed && clip.copy(license = "CC0").soundAllowed)
         assertFalse(clip.soundAllowed || clip.copy(license = "CC BY-NC-ND 3.0").soundAllowed)
     }

@@ -5,7 +5,12 @@ import java.text.Normalizer
 import kotlin.math.abs
 
 /** The record a song was released on: its real cover, and the 30 seconds its catalogue lets everyone hear. */
-data class Release(val cover: String, val preview: String)
+data class Release(val cover: String, val preview: String, val title: String = "", val artist: String = "", val durationMs: Long = 0)
+
+/** One song in an answer of Deezer. */
+fun release(song: JSONObject) = Release(
+    song.optJSONObject("album")?.str("cover_xl").orEmpty(), song.str("preview"), song.str("title"), song.optJSONObject("artist")?.str("name").orEmpty(), song.optLong("duration") * 1000,
+)
 
 private val brackets = Regex("""[(\[【][^)\]】]*[)\]】]""")
 private val noise = Regex("""\b(official|music video|video|audio|mv|m/v|lyrics?|lirik|visuali[sz]er|hd|4k)\b|\b(feat|ft)\b[^-]*""", RegexOption.IGNORE_CASE)
@@ -39,7 +44,7 @@ fun pickRelease(found: List<JSONObject>, track: Track): Release? =
     found.filter { track.isSong(it.str("title"), it.optJSONObject("artist")?.str("name").orEmpty()) }
         // The plain title comes before remixes and concerts.
         .minWithOrNull(compareBy({ it.str("title").length }, { track.off(it.optDouble("duration", 0.0)) }))
-        ?.let { Release(it.optJSONObject("album")?.str("cover_xl").orEmpty(), it.str("preview")) }
+        ?.let(::release)
 
 /** Whether its sound may be put under a picture: the user's own files and licences that allow adaptations. */
 val Track.soundAllowed get() = source == Source.LOCAL || license.startsWith("CC") && "ND" !in license || license.contains("public domain", ignoreCase = true) || license.contains("domain publik", ignoreCase = true)

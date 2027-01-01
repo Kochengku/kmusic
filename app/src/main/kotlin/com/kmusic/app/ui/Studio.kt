@@ -16,6 +16,7 @@ import com.kmusic.app.data.soundAllowed
 import com.kmusic.app.data.parseLyrics
 import com.kmusic.app.data.formatDuration
 import com.kmusic.app.data.clipLines
+import com.kmusic.app.data.Release
 import com.kmusic.app.data.Source
 import com.kmusic.app.data.LyricLine
 import androidx.compose.ui.semantics.Role
@@ -26,12 +27,12 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import android.provider.DocumentsContract
 import android.provider.Settings.Global
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -73,6 +74,17 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -126,6 +138,9 @@ import com.kmusic.app.studio.StudioRenderer
 import com.kmusic.app.studio.StudioSpec
 import com.kmusic.app.studio.Template
 import com.kmusic.app.studio.Theme
+import com.kmusic.app.studio.AlbumCard
+import com.kmusic.app.studio.Kind
+import com.kmusic.app.studio.cutOut
 import com.kmusic.app.studio.blankCover
 import com.kmusic.app.studio.exportImage
 import com.kmusic.app.studio.exportVideo
@@ -155,8 +170,8 @@ data class StudioState(
     val spec: StudioSpec = StudioSpec(), val photo: Bitmap? = null, val track: Track? = null, val beat: Beat = Beat.NONE,
     /** The whole song's lyrics, and the ones shown in this clip as the user sees and edits them. */
     val song: List<LyricLine> = emptyList(), val words: String = "", val seeking: Boolean = false,
-    /** Pictures the user chose for the frame with albums around the photo. */
-    val albums: List<Bitmap> = emptyList(),
+    /** The four places for albums, and the people cut out of the photo; [cutting] while that is being done. */
+    val albums: List<AlbumCard?> = List(4) { null }, val front: Bitmap? = null, val cutting: Boolean = false,
     /** A file of the user that gives the song its sound, and whether the video will have sound at all. */
     val sound: Uri? = null, val voiced: Boolean = false,
     val renderer: StudioRenderer? = null, val opening: Boolean = false, val exporting: Float? = null,
@@ -169,6 +184,7 @@ class StudioVm(private val app: App) : ViewModel() {
     private var voice: Pcm? = null
     private var listening: Job? = null
     private var export: Job? = null
+    private var drawn = 0
 
     /** Without a photo of the user the cover of the song is the picture. */
     private val picture get() = state.value.photo ?: cover ?: if (state.value.track == null) null else blankCover(0xFF6A4A7A.toInt())
@@ -182,30 +198,35 @@ class StudioVm(private val app: App) : ViewModel() {
             ?.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
     }
 
-    private suspend fun artwork(track: Track): Bitmap? {
-        val record = attempt { app.library.release(track) }.getOrNull()?.cover.orEmpty()
-        return listOf(record, sharp(track.artwork), track.artwork).filter { it.isNotEmpty() }.distinct().firstNotNullOfOrNull { bitmap(it, 720) }
-    }
+    private suspend fun artwork(track: Track, record: Release?): Bitmap? =
+        listOf(record?.cover.orEmpty(), sharp(track.artwork), track.artwork).filter { it.isNotEmpty() }.distinct().firstNotNullOfOrNull { bitmap(it, 720) }
 
-    /** Fewer than four chosen pictures are shown more than once. */
     private suspend fun renderer(photo: Bitmap): StudioRenderer {
-        val all = state.value.albums
-        return withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope, if (all.isEmpty()) all else List(4) { all[it % all.size] }) }
+        val now = state.value
+        return withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope, now.albums, now.front) }
     }
 
-    fun albums(uris: List<Uri>) {
-        viewModelScope.launch {
-            val found = uris.take(4).mapNotNull { bitmap(it, 720) }
-            if (found.size < uris.size) app.messages.emit("Sebagian foto tidak bisa dibuka")
-            state.update { it.copy(albums = found) }
-            refresh()
-        }
+    /** Fills or empties one of the four places. */
+    fun place(slot: Int, card: AlbumCard?) {
+        state.update { it.copy(albums = it.albums.toMutableList().apply { set(slot, card) }) }
+        viewModelScope.launch { refresh() }
+    }
+
+    fun place(slot: Int, found: Release) = viewModelScope.launch {
+        val picture = bitmap(found.cover, 720)
+        if (picture == null) app.messages.emit("Sampulnya belum bisa diunduh. Coba lagi") else place(slot, AlbumCard(found.title, found.artist, picture, found.durationMs))
+    }
+
+    fun place(slot: Int, uri: Uri) = viewModelScope.launch {
+        val picture = bitmap(uri, 720)
+        if (picture == null) app.messages.emit("Foto ini tidak bisa dibuka") else place(slot, AlbumCard("Judul lagu", "Artis", picture))
     }
 
     private suspend fun refresh() {
         val photo = picture ?: return
+        val turn = ++drawn
         val renderer = renderer(photo)
-        state.update { it.copy(renderer = renderer) }
+        if (turn == drawn) state.update { it.copy(renderer = renderer) } // a newer one may have been quicker
     }
 
     fun open(uri: Uri) {
@@ -213,12 +234,14 @@ class StudioVm(private val app: App) : ViewModel() {
             state.update { it.copy(opening = true) }
             // 1440 px is enough for the 1080 px output and keeps memory near 8 MB.
             val photo = bitmap(uri, 1440)
-            state.update {
-                // The lyric video shows only the cover, so a first photo asks for a frame that shows it.
-                val spec = if (photo != null && it.photo == null && it.spec.template == Template.LYRIC_VIDEO) it.spec.with(Template.DARK_GLASS) else it.spec
-                it.copy(opening = false, photo = photo ?: it.photo, spec = spec.copy(zoom = 1f, photoX = 0f, photoY = 0f))
-            }
-            if (photo == null) app.messages.emit("Foto ini tidak bisa dibuka") else refresh()
+            state.update { it.copy(opening = false, photo = photo ?: it.photo, spec = it.spec.copy(zoom = 1f, photoX = 0f, photoY = 0f)) }
+            if (photo == null) return@launch app.messages.emit("Foto ini tidak bisa dibuka")
+            state.update { it.copy(front = null, cutting = true) }
+            refresh()
+            val front = withContext(Dispatchers.Default) { runCatching { cutOut(app, photo) }.onFailure { Log.w("Kmusic", "cut out", it) }.getOrNull() }
+            if (state.value.photo !== photo) return@launch
+            state.update { it.copy(front = front, cutting = false) }
+            refresh()
         }
     }
 
@@ -235,7 +258,11 @@ class StudioVm(private val app: App) : ViewModel() {
             )
         }
         viewModelScope.launch {
-            artwork(track).let { if (state.value.track == track) cover = it }
+            // A video is named after its channel; the record knows the real title and artist.
+            val named = state.value.spec
+            val record = attempt { app.library.release(track) }.getOrNull()
+            if (record != null && state.value.track == track) edit { if (it.title == named.title && it.artist == named.artist) it.copy(title = record.title, artist = record.artist) else it }
+            artwork(track, record).let { if (state.value.track == track) cover = it }
             refresh()
         }
         listen()
@@ -374,18 +401,38 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
         }
     }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let(vm::open) }
-    val albums = rememberLauncherForActivityResult(PickMultipleVisualMedia(4)) { uris -> if (uris.isNotEmpty()) vm.albums(uris) }
     val sounds = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::hear) }
     val pick = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
 
     Column(Modifier.fillMaxSize().padding(sideInsets()).verticalScroll(rememberScrollState()).padding(screenPadding())) {
         ScreenTitle("Studio") {
-            TextButton(pick) { Text(if (state.photo == null) "Pilih foto" else "Ganti foto") }
+            if (spec.template.kind != Kind.LYRIC || state.photo != null) TextButton(pick) { Text(if (state.photo == null) "Pilih foto" else "Ganti foto") }
         }
+        // What to make comes first; every kind has its own frames and starts with the step that matters most for it.
+        var part by rememberSaveable { mutableStateOf(Step.SONG) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).selectableGroup().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Kind.entries.forEach { kind ->
+                val on = spec.template.kind == kind
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clip(CardShape).background(if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+                        .border(1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CardShape)
+                        .selectable(on, role = Role.Tab) {
+                            if (!on) vm.edit { it.with(Template.entries.first { t -> t.kind == kind }) }
+                            part = if (kind == Kind.LYRIC) Step.SONG else Step.STYLE
+                        }.padding(12.dp),
+                ) {
+                    Text(kind.label, style = MaterialTheme.typography.titleSmall)
+                    Text(kind.note, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
         val renderer = state.renderer
         if (renderer == null) {
             if (state.opening) Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else Notice(R.drawable.ic_lyrics, "Mulai dari satu lagu", "Sampul album dan liriknya langsung menjadi video. Mau memakai fotomu sendiri? Tekan Pilih foto di atas.", "Pilih lagu") { choosing = true }
+            else if (spec.template.kind == Kind.LYRIC) Notice(R.drawable.ic_lyrics, "Mulai dari satu lagu", "Sampul album dan liriknya langsung menjadi video.", "Pilih lagu") { choosing = true }
+            else Notice(R.drawable.ic_photo_camera, "Mulai dari satu foto", "Kmusic hanya melihat foto yang kamu pilih. Semuanya dikerjakan di HP ini.", "Pilih fotomu") { pick() }
+            if (playing != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TextButton({ vm.choose(playing) }) { Text("Pakai yang sedang diputar") } }
         } else {
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { Preview(renderer, spec, moving, if (together && heard) position else null, vm) }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center) {
@@ -407,91 +454,86 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
             }) { Text(if (together) "Hentikan lagu" else "Dengarkan dengan lagunya") }
         }
 
-        SectionTitle("Lagu", state.beat.label)
-        Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (renderer != null) OutlinedButton({ choosing = true }) { Text(if (state.track == null) "Pilih lagu" else "Ganti lagu") }
-            if (playing != null && playing.key != state.track?.key) TextButton({ vm.choose(playing) }) { Text("Pakai yang sedang diputar") }
+        if (renderer != null) PrimaryScrollableTabRow(part.ordinal, Modifier.padding(top = 16.dp), edgePadding = 12.dp, containerColor = Color.Transparent) {
+            Step.entries.forEach { Tab(part == it, { part = it }, text = { Text(it.label) }) }
         }
-        if (state.track != null && state.beat != Beat.LISTENING && (!state.voiced || state.sound != null)) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Text(
-                if (state.voiced) "Video memakai suara dari file pilihanmu, mulai dari bagian lagu yang sama."
-                else "Sumber lagu ini tidak mengizinkan suaranya disalin, jadi videonya tersimpan tanpa suara. Pilih file lagunya dari HP, atau tambahkan lagu resminya di TikTok atau Instagram mulai ${formatDuration(spec.startMs)}.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row {
-                TextButton({ sounds.launch(arrayOf("audio/*", "application/ogg")) }) { Text(if (state.sound == null) "Pilih file suara" else "Ganti file suara") }
-                if (state.sound != null) TextButton({ vm.hear(null) }) { Text("Lepas file suara") }
+        if (renderer != null && part == Step.SONG) {
+            SectionTitle(if (song == null) "Pilih lagunya" else "Lagu", state.beat.label)
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ choosing = true }) { Text(if (state.track == null) "Pilih lagu" else "Ganti lagu") }
+                if (playing != null && playing.key != state.track?.key) TextButton({ vm.choose(playing) }) { Text("Pakai yang sedang diputar") }
             }
-        }
-        OutlinedTextField(
-            spec.title, { v -> vm.edit { it.copy(title = v.take(80)) } }, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
-            label = { Text("Judul lagu") }, singleLine = true,
-        )
-        OutlinedTextField(
-            spec.artist, { v -> vm.edit { it.copy(artist = v.take(80)) } }, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp),
-            label = { Text("Nama artis") }, singleLine = true,
-        )
-
-        PartSection(state, vm, if (heard) position else null)
-        LyricsSection(state, vm)
-
-        SectionTitle("Bingkai")
-        Chips(Template.entries, spec.template, { it.label }) { t -> vm.edit { it.with(t) } }
-        if (spec.template == Template.LYRIC_VIDEO) {
-            SectionTitle("Tema")
-            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(Theme.entries) { t ->
-                    FilterChip(spec.theme == t, { vm.edit { it.with(t) } }, { Text(t.label) }, leadingIcon = {
-                        // The dot shows card and light, which a name alone cannot.
-                        val card = Color((if (t.panel == 0L) 0xFF7A8C6E else t.panel).toInt()).compositeOver(Color(t.shade.toInt())).copy(alpha = 1f)
-                        Box(Modifier.size(20.dp).clip(CircleShape).background(card).border(3.dp, Color((if (t.warm == 0L) 0xFF6E6E72 else t.warm).toInt()), CircleShape))
-                    })
+            if (state.track != null && state.beat != Beat.LISTENING && (!state.voiced || state.sound != null)) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Text(
+                    if (state.voiced) "Video memakai suara dari file pilihanmu, mulai dari bagian lagu yang sama."
+                    else "Sumber lagu ini tidak mengizinkan suaranya disalin, jadi videonya tersimpan tanpa suara. Pilih file lagunya dari HP, atau tambahkan lagu resminya di TikTok atau Instagram mulai ${formatDuration(spec.startMs)}.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row {
+                    TextButton({ sounds.launch(arrayOf("audio/*", "application/ogg")) }) { Text(if (state.sound == null) "Pilih file suara" else "Ganti file suara") }
+                    if (state.sound != null) TextButton({ vm.hear(null) }) { Text("Lepas file suara") }
                 }
             }
             OutlinedTextField(
-                spec.maker, { v -> vm.edit { it.copy(maker = v.take(40)) } }, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp),
-                label = { Text("Nama pembuat, boleh kosong") }, singleLine = true,
+                spec.title, { v -> vm.edit { it.copy(title = v.take(80)) } }, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
+                label = { Text("Judul lagu") }, singleLine = true,
             )
+            OutlinedTextField(
+                spec.artist, { v -> vm.edit { it.copy(artist = v.take(80)) } }, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp),
+                label = { Text("Nama artis") }, singleLine = true,
+            )
+
+            PartSection(state, vm, if (heard) position else null)
         }
-        if (spec.template == Template.AROUND) {
-            FlowRow(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ albums.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }) { Text("Ganti dengan foto lain") }
-                if (state.albums.isNotEmpty()) TextButton({ vm.albums(emptyList()) }) { Text("Kembali ke sampul lagu") }
+        if (renderer != null && part == Step.WORDS) LyricsSection(state, vm)
+        if (renderer != null && part == Step.STYLE) {
+            SectionTitle("Bingkai")
+            Chips(Template.entries.filter { it.kind == spec.template.kind }, spec.template, { it.label }) { t -> vm.edit { it.with(t) } }
+            if (spec.template == Template.LYRIC_VIDEO) {
+                SectionTitle("Tema")
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(Theme.entries) { t ->
+                        FilterChip(spec.theme == t, { vm.edit { it.with(t) } }, { Text(t.label) }, leadingIcon = {
+                            // The dot shows card and light, which a name alone cannot.
+                            val card = Color((if (t.panel == 0L) 0xFF7A8C6E else t.panel).toInt()).compositeOver(Color(t.shade.toInt())).copy(alpha = 1f)
+                            Box(Modifier.size(20.dp).clip(CircleShape).background(card).border(3.dp, Color((if (t.warm == 0L) 0xFF6E6E72 else t.warm).toInt()), CircleShape))
+                        })
+                    }
+                }
+                MakerField(spec.maker, vm)
             }
-            Text(
-                if (state.albums.isNotEmpty()) "${state.albums.size} foto pilihanmu mengelilingi foto utama."
-                else if (state.track == null) "Pilih lagunya dulu, lalu sampul albumnya mengelilingi fotomu." else "Sampul album lagu ini mengelilingi fotomu.",
-                Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (spec.template.kind == Kind.ALBUMS) AlbumsSection(state, vm)
         }
-        SectionTitle("Nuansa foto")
-        Chips(Look.entries, spec.look, { it.label }) { l -> vm.edit { it.copy(look = l) } }
-        SectionTitle("Huruf dan warna")
-        Chips(StudioFont.entries, spec.font, { it.label }) { f -> vm.edit { it.copy(font = f) } }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            items(Swatches) { (name, argb) ->
-                val on = spec.accent == argb
-                Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Pilih warna") { vm.edit { it.copy(accent = argb) } }.semantics { contentDescription = if (on) "$name, dipilih" else name }, contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(if (on) 36.dp else 30.dp).clip(CircleShape).background(Color(argb)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline, CircleShape))
+        if (renderer != null && part == Step.LOOK) {
+            SectionTitle("Nuansa foto")
+            Chips(Look.entries, spec.look, { it.label }) { l -> vm.edit { it.copy(look = l) } }
+            SectionTitle("Huruf dan warna")
+            Chips(StudioFont.entries, spec.font, { it.label }) { f -> vm.edit { it.copy(font = f) } }
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+                items(Swatches) { (name, argb) ->
+                    val on = spec.accent == argb
+                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Pilih warna") { vm.edit { it.copy(accent = argb) } }.semantics { contentDescription = if (on) "$name, dipilih" else name }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(if (on) 36.dp else 30.dp).clip(CircleShape).background(Color(argb)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline, CircleShape))
+                    }
                 }
             }
-        }
-        SectionTitle("Efek")
-        FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // The card has no reflection to switch on.
-            (if (spec.template == Template.LYRIC_VIDEO) Effect.entries - Effect.REFLECTION else Effect.entries).forEach { e ->
-                FilterChip(e in spec.effects, { vm.edit { it.copy(effects = if (e in it.effects) it.effects - e else it.effects + e) } }, { Text(e.label) })
+            SectionTitle("Efek")
+            FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // The card has no reflection to switch on.
+                (if (spec.template == Template.LYRIC_VIDEO) Effect.entries - Effect.REFLECTION else Effect.entries).forEach { e ->
+                    FilterChip(e in spec.effects, { vm.edit { it.copy(effects = if (e in it.effects) it.effects - e else it.effects + e) } }, { Text(e.label) })
+                }
             }
-        }
-        if (spec.template != Template.LYRIC_VIDEO) {
-            SectionTitle("Posisi", "Foto juga bisa digeser langsung di pratinjau")
-            Adjust("Perbesar foto", spec.zoom, 1f..3f) { v -> vm.edit { it.copy(zoom = v) } }
-            Adjust("Foto kiri dan kanan", spec.photoX, -1f..1f) { v -> vm.edit { it.copy(photoX = v) } }
-            Adjust("Foto atas dan bawah", spec.photoY, -1f..1f) { v -> vm.edit { it.copy(photoY = v) } }
-            Adjust("Tinggi teks", spec.textY, -1f..1f) { v -> vm.edit { it.copy(textY = v) } }
-        }
+            if (spec.template != Template.LYRIC_VIDEO) {
+                SectionTitle("Posisi", "Foto juga bisa digeser langsung di pratinjau")
+                Adjust("Perbesar foto", spec.zoom, 1f..3f) { v -> vm.edit { it.copy(zoom = v) } }
+                Adjust("Foto kiri dan kanan", spec.photoX, -1f..1f) { v -> vm.edit { it.copy(photoX = v) } }
+                Adjust("Foto atas dan bawah", spec.photoY, -1f..1f) { v -> vm.edit { it.copy(photoY = v) } }
+                Adjust("Tinggi teks", spec.textY, -1f..1f) { v -> vm.edit { it.copy(textY = v) } }
+            }
 
-        if (renderer != null) ExportSection(state, vm)
+        }
+        if (renderer != null && part == Step.SAVE) ExportSection(state, vm)
     }
     if (choosing) ModalBottomSheet({ choosing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         val finder = viewModel { SearchVm(app) }
@@ -521,6 +563,96 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
     }
 }
 
+/** The steps of the editor, one on the page at a time. */
+private enum class Step(val label: String) { SONG("Lagu"), WORDS("Lirik"), STYLE("Gaya"), LOOK("Tampilan"), SAVE("Simpan") }
+
+/** Four places for albums: found by name, or a picture of the user's own. */
+@Composable
+private fun AlbumsSection(state: StudioState, vm: StudioVm) {
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }
+    val floating = state.spec.template == Template.FLOATING
+    SectionTitle("Album", "Tekan satu kotak untuk mencari sampulnya atau mengunggah sendiri")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        state.albums.forEachIndexed { i, card ->
+            Column(Modifier.weight(1f).clip(CoverShape).clickable(onClickLabel = "Ganti album") { open = i }) {
+                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(CoverShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                    if (card != null) Image(card.picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Glyph(R.drawable.ic_add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val first = floating && i == 0 && card == null && state.track != null
+                Text(card?.title ?: if (first) state.spec.title else "Album ${i + 1}", Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    if (floating) {
+        Toggle(
+            "Orang di depan album",
+            if (state.cutting) "Memisahkan orang dari latarnya" else if (state.photo == null) "Pilih foto yang ada orangnya" else if (state.front == null) "Tidak ada orang yang terlihat di foto ini" else "Orang di fotomu berdiri di depan kartu dan tetap berwarna",
+            state.spec.front && state.front != null,
+        ) { on -> if (state.front != null) vm.edit { it.copy(front = on) } }
+        MakerField(state.spec.maker, vm)
+    }
+    open?.let { AlbumSheet(it, state.albums[it], vm) { open = null } }
+}
+
+@Composable
+private fun MakerField(maker: String, vm: StudioVm) = OutlinedTextField(
+    maker, { v -> vm.edit { it.copy(maker = v.take(40)) } }, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp),
+    label = { Text("Nama pembuat, boleh kosong") }, singleLine = true,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AlbumSheet(slot: Int, card: AlbumCard?, vm: StudioVm, onClose: () -> Unit) {
+    val app = LocalContext.current.app
+    val scope = rememberCoroutineScope()
+    val own = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let { vm.place(slot, it) } }
+    var text by rememberSaveable { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<Release>?>(null) }
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Album ${slot + 1}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (card != null) TextButton({ vm.place(slot, null as AlbumCard?); onClose() }) { Text("Kosongkan") }
+            TextButton(onClose) { Text("Selesai") }
+        }
+        if (card != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(card.title, { vm.place(slot, card.copy(title = it.take(80))) }, Modifier.weight(1f), label = { Text("Judul di kartu") }, singleLine = true)
+            OutlinedTextField(card.artist, { vm.place(slot, card.copy(artist = it.take(80))) }, Modifier.weight(1f), label = { Text("Artis di kartu") }, singleLine = true)
+        }
+        OutlinedTextField(
+            text, { text = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), label = { Text("Cari lagu atau album") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                defaultKeyboardAction(ImeAction.Done)
+                if (text.isNotBlank() && !busy) scope.launch {
+                    busy = true
+                    val answer = attempt { app.library.albums(text.trim()) }
+                    found = answer.getOrNull()
+                    note = answer.exceptionOrNull()?.userMessage() ?: if (found.isNullOrEmpty()) "Tidak ditemukan. Coba judul lain, atau unggah sampulnya dari HP." else ""
+                    busy = false
+                }
+            }),
+        )
+        OutlinedButton({ own.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, Modifier.padding(horizontal = 20.dp)) { Text("Unggah foto dari HP") }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp).semantics { contentDescription = "Mencari album" })
+        if (note.isNotEmpty()) Text(note, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LazyColumn(Modifier.padding(top = 8.dp)) {
+            items(found.orEmpty()) { r ->
+                Row(Modifier.fillMaxWidth().clickable { vm.place(slot, r); onClose() }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Cover(r.cover, r.title, Modifier.size(52.dp))
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(r.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        Text(r.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            item { Spacer(Modifier.navigationBarsPadding().height(16.dp)) }
+        }
+    }
+}
+
 @Composable
 private fun PartSection(state: StudioState, vm: StudioVm, position: (() -> Long)?) {
     val spec = state.spec
@@ -541,7 +673,9 @@ private fun LyricsSection(state: StudioState, vm: StudioVm) {
     val spec = state.spec
     var picking by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
-    SectionTitle("Lirik di foto")
+    Spacer(Modifier.height(12.dp))
+    Toggle("Tampilkan lirik", if (spec.showLyrics) "Lirik ikut muncul di desain" else "Desain tampil tanpa lirik", spec.showLyrics) { on -> vm.edit { it.copy(showLyrics = on) } }
+    if (!spec.showLyrics) return
     OutlinedTextField(
         state.words, vm::write, Modifier.fillMaxWidth().padding(horizontal = 20.dp), label = { Text("Lirik bagian ini") }, maxLines = 6,
         supportingText = { Text(
@@ -629,7 +763,7 @@ private fun Preview(renderer: StudioRenderer, spec: StudioSpec, moving: Boolean,
         }
     }
     Canvas(
-        Modifier.heightIn(max = 460.dp).aspectRatio(spec.shape.width.toFloat() / spec.shape.height, matchHeightConstraintsFirst = spec.shape == Shape.STORY)
+        Modifier.heightIn(max = 420.dp).aspectRatio(spec.shape.width.toFloat() / spec.shape.height, matchHeightConstraintsFirst = spec.shape == Shape.STORY)
             .clip(CardShape).semantics { contentDescription = "Pratinjau desain ${spec.template.label}" }
             .pointerInput(Unit) {
                 detectDragGestures { change, by ->

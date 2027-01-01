@@ -81,6 +81,7 @@ fun SettingsScreen() {
         }
         SectionTitle("Pemutaran")
         Toggle("Kualitas tinggi", "Matikan untuk hemat kuota. Berlaku untuk Internet Archive dan Jamendo", prefs.highQuality) { set(Settings.HIGH_QUALITY, it) }
+        Toggle("Suara lebih keras", "Menguatkan lagu yang terdengar pelan, tanpa membuatnya pecah", prefs.louder) { set(Settings.LOUDER, it) }
         Toggle("Lewati bagian hening", "Jeda kosong di dalam lagu dipotong", prefs.skipSilence) { set(Settings.SKIP_SILENCE, it) }
         SectionTitle("Dynamic Island")
         Toggle("Tampilkan di atas aplikasi lain", "Pil kecil berisi lagu yang diputar, muncul saat kamu keluar dari Kmusic", prefs.island && canFloat(context)) { on ->
@@ -121,7 +122,7 @@ fun SettingsScreen() {
 }
 
 @Composable
-private fun Toggle(title: String, note: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+internal fun Toggle(title: String, note: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
@@ -177,7 +178,7 @@ fun TextPage(name: String, onBack: () -> Unit) = Column(Modifier.fillMaxSize().p
 private val Privacy = listOf(
     "Tidak ada data yang kami terima" to "Kmusic tidak punya server, akun, iklan, atau pelacak. Playlist, lagu disukai, riwayat, dan pengaturan hanya tersimpan di HP ini dan hilang saat aplikasi dihapus.",
     "Yang dikirim ke sumber musik" to "Saat kamu mencari atau memutar lagu, HP-mu menghubungi sumber itu langsung: Audius, Internet Archive, Wikimedia Commons, Openverse, Jamendo, atau YouTube. Mereka bisa melihat alamat IP dan kata yang kamu cari, sama seperti saat membuka situsnya. Sumber bisa dimatikan di Pengaturan.",
-    "Lirik dan sampul" to "Saat halaman pemutar atau Studio terbuka, judul dan artis lagu daring dikirim ke LRCLIB, https://lrclib.net, koleksi lirik terbuka yang diisi penggunanya. Lagu dari HP-mu tidak dikirim. Untuk lagu populer, judulnya juga dicari di Deezer, https://www.deezer.com, untuk sampul album dan cuplikan 30 detik yang dipakai Studio mengukur irama. Lirik dan sampul tetap milik penciptanya.",
+    "Lirik dan sampul" to "Saat halaman pemutar atau Studio terbuka, judul dan artis lagu daring dikirim ke LRCLIB, https://lrclib.net, koleksi lirik terbuka yang diisi penggunanya. Lagu dari HP-mu tidak dikirim. Untuk lagu populer, judulnya juga dicari di Deezer, https://www.deezer.com, untuk sampul album dan cuplikan 30 detik yang dipakai Studio mengukur irama. Lirik dan sampul tetap milik penciptanya. Kata yang kamu ketik saat mencari album di Studio juga dikirim ke Deezer. Foto yang kamu pilih tidak pernah keluar dari HP ini.",
     "YouTube" to "Fitur YouTube memakai YouTube API Services dan baru aktif setelah kamu menyetujuinya. Dengan memakainya kamu terikat Ketentuan Layanan YouTube, https://www.youtube.com/t/terms. Google memproses data sesuai Kebijakan Privasi Google, https://policies.google.com/privacy. Pemutar YouTube berjalan di balik foto sampul, dapat menyimpan cookie, dan menampilkan iklan. Kmusic tidak meminta akses ke akun Google-mu, dan hasil pencarian YouTube disimpan di HP paling lama tujuh hari.",
     "Foto dan file" to "Kmusic hanya membuka foto dan lagu yang kamu pilih lewat pemilih file Android. Foto di Studio diolah di HP ini dan tidak pernah diunggah.",
     "Izin" to "Internet untuk memutar musik, layanan media agar lagu tetap berjalan saat layar mati, dan izin tampil di atas aplikasi lain hanya jika kamu menyalakan Dynamic Island.",
@@ -185,7 +186,7 @@ private val Privacy = listOf(
 )
 
 private val Licenses = listOf(
-    "Apache License 2.0" to "AndroidX, Jetpack Compose, Material 3, Media3 ExoPlayer, Room, DataStore, Kotlin, Kotlin Coroutines, Guava, OkHttp, Okio, Coil, Material Symbols.\nhttps://www.apache.org/licenses/LICENSE-2.0",
+    "Apache License 2.0" to "AndroidX, Jetpack Compose, Material 3, Media3 ExoPlayer, Room, DataStore, Kotlin, Kotlin Coroutines, Guava, OkHttp, Okio, Coil, LiteRT, MediaPipe Selfie Segmentation, Material Symbols.\nhttps://www.apache.org/licenses/LICENSE-2.0",
     "SIL Open Font License 1.1" to "Plus Jakarta Sans, Righteous, DM Serif Display, VT323, Caveat, Nunito.\nhttps://openfontlicense.org",
     "Musik" to "Setiap lagu milik artisnya dan memakai lisensi yang tertulis di layar pemutar. Banyak lisensi Creative Commons melarang pemakaian komersial. Periksa halaman sumber sebelum memakai lagu untuk keperluan lain.",
 )

@@ -112,6 +112,7 @@ import com.kmusic.app.data.songName
 import com.kmusic.app.data.toTrack
 import com.kmusic.app.data.userMessage
 import com.kmusic.app.player.HOLD
+import com.kmusic.app.player.louder
 import com.kmusic.app.player.Videos
 import com.kmusic.app.player.videoError
 import kotlinx.coroutines.flow.drop
@@ -489,6 +490,13 @@ private fun Player(videos: Videos, remote: Remote, native: Boolean, modifier: Mo
         videos.wish = null
     }
     LaunchedEffect(Unit) { context.app.sleep.collect { remote.pause() } }
+    // The web page plays in a session we cannot see, so the phone's whole sound is lifted, only while a song plays.
+    val prefs by context.app.prefs.collectAsStateWithLifecycle()
+    val lift = prefs?.louder == true && videos.playing
+    DisposableEffect(lift) {
+        val effect = if (lift) louder(0) else null
+        onDispose { effect?.release() }
+    }
     // Our own music starting again, for example from the notification, ends the video.
     val ours by rememberUpdatedState(native)
     LaunchedEffect(Unit) { snapshotFlow { ours }.drop(1).collect { if (it) videos.close() } }
@@ -509,7 +517,7 @@ private fun page(video: Video, origin: String) = """
 <style>html,body,#p{margin:0;width:100%;height:100%;background:#000}</style><div id="p"></div>
 <script>var y,v;function onYouTubeIframeAPIReady(){y=new YT.Player('p',{${if (video.playlist) "" else "videoId:'${video.id}',"}
 playerVars:{playsinline:1,autoplay:1,rel:0,origin:'$origin'${if (video.playlist) ",listType:'playlist',list:'${video.id}'" else ""}},
-events:{onReady:function(e){if(v)e.target.loadVideoById(v);else e.target.playVideo()},onStateChange:function(e){kmusic.state(e.data);tell()},onError:function(e){kmusic.error(e.data)}}})}
+events:{onReady:function(e){e.target.unMute();e.target.setVolume(100);if(v)e.target.loadVideoById(v);else e.target.playVideo()},onStateChange:function(e){kmusic.state(e.data);tell()},onError:function(e){kmusic.error(e.data)}}})}
 function tell(){if(y&&y.getDuration)kmusic.time(Math.round(y.getCurrentTime()*1000),Math.round(y.getDuration()*1000))}
 setInterval(tell,500)</script>
 <script src="https://www.youtube.com/iframe_api" onerror="kmusic.error(-1)"></script>

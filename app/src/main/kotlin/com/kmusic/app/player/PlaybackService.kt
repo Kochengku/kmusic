@@ -9,6 +9,8 @@ import android.os.PowerManager
 import android.util.AtomicFile
 import android.util.Log
 import androidx.annotation.OptIn
+import android.media.AudioManager
+import android.media.audiofx.LoudnessEnhancer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -115,6 +117,7 @@ class PlaybackService : MediaSessionService() {
             player.setMediaItems(saved.mediaItems, saved.startIndex, saved.startPositionMs)
             if (player.shuffleModeEnabled) shuffleFromCurrent()
         }
+        player.audioSessionId = getSystemService(AudioManager::class.java).generateAudioSessionId()
         player.addListener(listener)
 
         val open = PendingIntent.getActivity(
@@ -128,6 +131,15 @@ class PlaybackService : MediaSessionService() {
 
         scope.launch {
             app.prefs.filterNotNull().map { it.skipSilence }.distinctUntilChanged().collect { player.skipSilenceEnabled = it }
+        }
+        scope.launch {
+            var effect: LoudnessEnhancer? = null
+            try {
+                app.prefs.filterNotNull().map { it.louder }.distinctUntilChanged().collect { on ->
+                    effect?.release()
+                    effect = if (on) louder(player.audioSessionId) else null
+                }
+            } finally { effect?.release() }
         }
         scope.launch { app.sleep.collect { player.pause() } }
         scope.launch {

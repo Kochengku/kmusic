@@ -1,5 +1,6 @@
 package com.kmusic.app.studio
 
+import android.graphics.Bitmap
 import com.kmusic.app.data.LyricLine
 import com.kmusic.app.R
 
@@ -43,19 +44,25 @@ enum class Theme(val label: String, val panel: Long, val ink: Long, val shade: L
     STAGE("Panggung Merah", 0xF22A0E12, 0xFFFFF1EE, 0xB3120305, 0xFFFF4A3A, 0xFF8A1226, StudioFont.RIGHTEOUS, 0xFFFF7A66),
 }
 
-enum class Template(val label: String, val font: StudioFont, val accent: Int, val effects: Set<Effect>) {
-    LYRIC_VIDEO("Video Lirik", StudioFont.ROUND, 0xFFFFFFFF.toInt(), setOf(Effect.TILT, Effect.GRADIENT, Effect.PULSE)),
-    AROUND("3D Dikelilingi Album", StudioFont.JAKARTA, 0xFFF2B84B.toInt(), setOf(Effect.TILT, Effect.PARALLAX, Effect.PULSE)),
-    PLAYER("Spotify Inspired", StudioFont.JAKARTA, 0xFF5BD68A.toInt(), setOf(Effect.GRADIENT, Effect.PULSE)),
-    DARK_GLASS("Dark Glass", StudioFont.JAKARTA, 0xFFF2B84B.toInt(), setOf(Effect.WAVEFORM, Effect.PARALLAX, Effect.PULSE)),
-    NEON("Neon Music", StudioFont.RIGHTEOUS, 0xFF38E1D6.toInt(), setOf(Effect.GLOW, Effect.PULSE, Effect.EQUALIZER, Effect.PARTICLES)),
-    LIQUID("Liquid Glass", StudioFont.JAKARTA, 0xFFFFFFFF.toInt(), setOf(Effect.PARALLAX, Effect.EQUALIZER, Effect.PULSE)),
-    RETRO("Retro Music", StudioFont.PIXEL, 0xFFD9542B.toInt(), setOf(Effect.TILT, Effect.EQUALIZER)),
-    MINIMAL("Minimalist", StudioFont.JAKARTA, 0xFF171717.toInt(), setOf(Effect.WAVEFORM)),
-    ALBUM_3D("3D Album Frame", StudioFont.JAKARTA, 0xFFF2B84B.toInt(), setOf(Effect.TILT, Effect.REFLECTION, Effect.PARALLAX, Effect.PULSE)),
-    CINEMATIC("Cinematic Music", StudioFont.SERIF, 0xFFE8D9B5.toInt(), setOf(Effect.PARALLAX, Effect.PARTICLES)),
-    VINYL("Piringan Hitam", StudioFont.RIGHTEOUS, 0xFFF2B84B.toInt(), setOf(Effect.GRADIENT, Effect.PULSE, Effect.EQUALIZER)),
-    LYRICS("Kartu Lirik", StudioFont.JAKARTA, 0xFFFF5C8A.toInt(), setOf(Effect.GRADIENT, Effect.PARALLAX, Effect.WAVEFORM)),
+/** What the user wants to make; each kind has its own frames, so they never mix. */
+enum class Kind(val label: String, val note: String) {
+    LYRIC("Video lirik", "Sampul dan lirik satu lagu"), ALBUMS("Album melayang", "Sampai empat album di fotomu"), PHOTO("Foto dan lagu", "Fotomu dalam bingkai musik"),
+}
+
+enum class Template(val label: String, val kind: Kind, val font: StudioFont, val accent: Int, val effects: Set<Effect>) {
+    LYRIC_VIDEO("Video Lirik", Kind.LYRIC, StudioFont.ROUND, 0xFFFFFFFF.toInt(), setOf(Effect.TILT, Effect.GRADIENT, Effect.PULSE)),
+    FLOATING("Kartu Melayang", Kind.ALBUMS, StudioFont.JAKARTA, 0xFFFFFFFF.toInt(), setOf(Effect.PULSE)),
+    AROUND("3D Dikelilingi Album", Kind.ALBUMS, StudioFont.JAKARTA, 0xFFF2B84B.toInt(), setOf(Effect.TILT, Effect.PARALLAX, Effect.PULSE)),
+    PLAYER("Spotify Inspired", Kind.PHOTO, StudioFont.JAKARTA, 0xFF5BD68A.toInt(), setOf(Effect.GRADIENT, Effect.PULSE)),
+    DARK_GLASS("Dark Glass", Kind.PHOTO, StudioFont.JAKARTA, 0xFFF2B84B.toInt(), setOf(Effect.WAVEFORM, Effect.PARALLAX, Effect.PULSE)),
+    NEON("Neon Music", Kind.PHOTO, StudioFont.RIGHTEOUS, 0xFF38E1D6.toInt(), setOf(Effect.GLOW, Effect.PULSE, Effect.EQUALIZER, Effect.PARTICLES)),
+    LIQUID("Liquid Glass", Kind.PHOTO, StudioFont.JAKARTA, 0xFFFFFFFF.toInt(), setOf(Effect.PARALLAX, Effect.EQUALIZER, Effect.PULSE)),
+    RETRO("Retro Music", Kind.PHOTO, StudioFont.PIXEL, 0xFFD9542B.toInt(), setOf(Effect.TILT, Effect.EQUALIZER)),
+    MINIMAL("Minimalist", Kind.PHOTO, StudioFont.JAKARTA, 0xFF171717.toInt(), setOf(Effect.WAVEFORM)),
+    ALBUM_3D("3D Album Frame", Kind.PHOTO, StudioFont.JAKARTA, 0xFFF2B84B.toInt(), setOf(Effect.TILT, Effect.REFLECTION, Effect.PARALLAX, Effect.PULSE)),
+    CINEMATIC("Cinematic Music", Kind.PHOTO, StudioFont.SERIF, 0xFFE8D9B5.toInt(), setOf(Effect.PARALLAX, Effect.PARTICLES)),
+    VINYL("Piringan Hitam", Kind.PHOTO, StudioFont.RIGHTEOUS, 0xFFF2B84B.toInt(), setOf(Effect.GRADIENT, Effect.PULSE, Effect.EQUALIZER)),
+    LYRICS("Kartu Lirik", Kind.LYRIC, StudioFont.JAKARTA, 0xFFFF5C8A.toInt(), setOf(Effect.GRADIENT, Effect.PARALLAX, Effect.WAVEFORM)),
 }
 
 enum class Shape(val label: String, val width: Int, val height: Int) {
@@ -84,12 +91,26 @@ data class StudioSpec(
     val startMs: Long = 0,
     /** Counted from the start of the clip. */
     val lyrics: List<LyricLine> = emptyList(),
+    val showLyrics: Boolean = true,
     val lyricStyle: LyricStyle = LyricStyle.LINE,
     val lyricY: Float = 0.5f, // 0..1 of the page height
     val look: Look = Look.NONE,
+    /** Whether the people of the photo stand in front of the albums. */
+    val front: Boolean = true,
 ) {
     /** A new template brings its own font, colour and effects; photo, text and positions stay. */
-    fun with(t: Template) = copy(template = t, font = t.font, accent = t.accent, effects = t.effects).let { if (t == Template.LYRIC_VIDEO) it.with(theme) else it }
+    fun with(t: Template) = copy(template = t, font = t.font, accent = t.accent, effects = t.effects).let {
+        when {
+            t == Template.LYRIC_VIDEO -> it.with(theme)
+            // The albums carry the colour, so the photo behind them gives its own away.
+            t == Template.FLOATING && template != t -> it.copy(look = Look.MONO, showLyrics = false)
+            t != Template.FLOATING && template == Template.FLOATING -> it.copy(look = Look.NONE, showLyrics = true)
+            else -> it
+        }
+    }
 
     fun with(t: Theme) = copy(theme = t, font = t.font, accent = t.accent.toInt(), effects = if (t.glow) effects + Effect.GLOW else effects - Effect.GLOW)
 }
+
+/** One album in a design with several. */
+data class AlbumCard(val title: String, val artist: String, val picture: Bitmap, val durationMs: Long = 0)

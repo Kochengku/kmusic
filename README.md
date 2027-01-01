@@ -10,7 +10,7 @@ Pemutar musik gratis untuk Android 8 ke atas: lagu populer dari YouTube dan musi
 - Satu pencarian untuk semua sumber, dengan filter per sumber. Sumber yang mati tidak menghalangi yang lain.
 - Lagu dari sumber selain YouTube tetap berjalan saat aplikasi ditutup dan layar mati, dengan kontrol di notifikasi dan layar kunci.
 - Dynamic Island: pil kecil di atas aplikasi lain, bisa diperbesar. Mati secara bawaan dan hanya muncul jika kamu memberi izin.
-- Studio: buat video lirik dari sampul album dan lirik lagunya dalam dua belas tema, atau gabungkan fotomu dengan lagu dalam sebelas bingkai lain. Cari lagunya langsung di Studio, dengarkan bersama desainnya, tampilkan lirik bagian yang dipilih, lalu simpan sebagai PNG, JPG, atau video MP4 yang bergerak mengikuti lagunya.
+- Studio: buat video lirik dari sampul album dan lirik lagunya dalam dua belas tema, gantungkan sampai empat kartu album yang melayang di fotomu, atau gabungkan fotomu dengan lagu dalam sebelas bingkai lain. Cari lagu dan albumnya langsung di Studio, dengarkan bersama desainnya, tampilkan lirik bagian yang dipilih, lalu simpan sebagai PNG, JPG, atau video MP4 yang bergerak mengikuti lagunya.
 - Lirik otomatis dari koleksi terbuka LRCLIB, mengikuti lagu bila panjang rekamannya sama. Bisa diganti dengan lirik tempelan sendiri.
 - Playlist, lagu disukai, riwayat, antrean, acak, ulangi, dan file musik dari HP.
 - Tema terang, gelap, dan ikut sistem. Ada mode hemat baterai dan kurangi animasi.
@@ -91,4 +91,4 @@ Kmusic tidak punya server. Semua data tersimpan di HP. Sumber musik melihat alam
 
 ## Lisensi pihak ketiga
 
-Huruf Plus Jakarta Sans, Righteous, DM Serif Display, VT323, Caveat, dan Nunito memakai SIL Open Font License 1.1. Ikon Material Symbols dan pustaka lain memakai Apache License 2.0. Setiap lagu tetap milik artisnya.
+Huruf Plus Jakarta Sans, Righteous, DM Serif Display, VT323, Caveat, dan Nunito memakai SIL Open Font License 1.1. Ikon Material Symbols dan pustaka lain memakai Apache License 2.0, termasuk LiteRT dan model MediaPipe Selfie Segmentation yang memisahkan orang dari latar langsung di HP. Setiap lagu tetap milik artisnya.

@@ -16,6 +16,7 @@ android {
         targetSdk = 36
         versionCode = 5
         versionName = "1.4.0"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         // The owner's keys, from CI secrets. The YouTube key must be locked in Google Cloud to this app and its signature,
         // because anyone can read it out of the APK.
         buildConfigField("String", "YOUTUBE_KEY", "\"${System.getenv("KMUSIC_YOUTUBE_KEY").orEmpty()}\"")
@@ -53,6 +54,8 @@ android {
     }
     sourceSets["main"].kotlin.directories.add("src/main/kotlin")
     sourceSets["test"].kotlin.directories.add("src/test/kotlin")
+    // Packed libraries make a download several megabytes smaller.
+    packaging { jniLibs.useLegacyPackaging = true }
     lint { abortOnError = true }
 }
 
@@ -77,6 +80,7 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("com.google.ai.edge.litert:litert:1.4.1") // finds the people in a photo, on the phone
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")

@@ -735,9 +735,10 @@ def song_with_cover(row):
     shot("youtube_bar")
     open_player()
     wait("Pakai di Studio"); tap("Pakai di Studio")
+    wait("Pratinjau desain Video Lirik", 30)
+    tap("Tutup pemutar")
     wait("Lagu dikenali", 40, exact=False)
     shot("youtube_studio")
-    tap("Tutup pemutar")
     # No photo was chosen: cover and lyrics alone make the video.
     wait("Pratinjau desain Video Lirik", 20)
     export("Video MP4", 220)
@@ -746,18 +747,9 @@ def song_with_cover(row):
     # Any picture will do as the photo; around it the cover of the record has to appear.
     sh("screencap -p /sdcard/Pictures/foto.png; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/foto.png")
     time.sleep(4)
-    for _ in range(14):
-        if find("Pilih foto"):
-            break
-        swipe(-0.3)
+    kind("Album melayang")
     tap("Pilih foto")
     pick_file("foto")
-    wait("Pratinjau desain", 20, exact=False)
-    scroll_to("3D Dikelilingi Album"); tap("3D Dikelilingi Album")
-    for _ in range(12):
-        if find("Pratinjau desain", exact=False):
-            break
-        swipe(-0.3)
     time.sleep(2)
     shot("youtube_frame")
     tab("Cari")
@@ -1097,11 +1089,45 @@ def play_file(name, title):
     return session()[2]
 
 
+def step(name):
+    """Opens one tab of the editor; the tabs stand below the preview."""
+    for _ in range(24):
+        pause = find("Jeda animasi") or find("Putar animasi")
+        n = find(name) if pause else None
+        if n and n[2][3] < size()[1] * 0.74:
+            break
+        swipe(0.2 if pause or find("Pratinjau desain", exact=False) else -0.3)
+    else:
+        raise AssertionError(f"tab {name} not found")
+    tap(name)
+    time.sleep(1)
+
+
+def kind(name):
+    """What to make stands at the top of the page."""
+    for _ in range(14):
+        if find(name):
+            break
+        swipe(-0.3)
+    tap(name)
+    time.sleep(1)
+
+
+def show_preview():
+    for _ in range(14):
+        if find("Jeda animasi") and find("Foto dan lagu"):
+            break
+        swipe(-0.3)
+    time.sleep(1)
+
+
 def studio_open():
     tab("Studio")
-    tap("Pilih foto")
+    tap("Foto dan lagu")
+    tap("Pilih fotomu")
     pick_file("foto")
     wait("Pratinjau desain", 20, exact=False)
+    step("Lagu")
     scroll_to("Pakai yang sedang diputar"); tap("Pakai yang sedang diputar")
     wait("Bergerak mengikuti lagu asli", 40)
     shot("studio_ready")
@@ -1118,34 +1144,47 @@ def type_lines(field, *lines):
     time.sleep(1)
 
 
-def studio_lyrics():
-    scroll_to("Lirik bagian ini")
-    type_lines("Lirik bagian ini", "Malam ini kita menyanyi", "Sampai pagi datang")
+def hide_keyboard():
     if "mInputShown=true" in sh("dumpsys input_method"):
         sh("input keyevent KEYCODE_BACK")
         time.sleep(1)
+
+
+def studio_lyrics():
+    step("Lirik")
+    scroll_to("Lirik bagian ini")
+    type_lines("Lirik bagian ini", "Malam ini kita menyanyi", "Sampai pagi datang")
+    hide_keyboard()
     scroll_to("Karaoke"); tap("Karaoke")
+    step("Tampilan")
     scroll_to("Hitam putih"); tap("Hitam putih")
-    for _ in range(14):
-        if find("Pratinjau desain", exact=False):
-            break
-        swipe(-0.3)
-    time.sleep(1)
+    show_preview()
     shot("studio_lyrics")
     export("PNG")
-    for _ in range(6):
-        swipe(-0.3)
-    scroll_to("Asli"); tap("Asli")
     adb("pull", sorted(saved_files("PNG"))[-1], f"{OUT}/lyrics.png", timeout=120)
-    return "typed lines are on the picture"
+    step("Lirik")
+    scroll_to("Tampilkan lirik"); tap("Tampilkan lirik")
+    assert not find("Karaoke"), "lyrics are off but their styles are still there"
+    show_preview()
+    shot("studio_without_lyrics")
+    step("Tampilan")
+    scroll_to("Asli"); tap("Asli")
+    return "typed lines are on the picture and can be switched off"
 
 
 def templates_1():
-    return save_templates(["3D Dikelilingi Album", "Spotify Inspired", "Dark Glass", "Neon Music", "Liquid Glass", "Piringan Hitam"])
+    return save_templates(["Spotify Inspired", "Dark Glass", "Neon Music", "Liquid Glass", "Piringan Hitam"])
 
 
 def templates_2():
-    return save_templates(["Retro Music", "Minimalist", "3D Album Frame", "Cinematic Music", "Kartu Lirik"])
+    return save_templates(["Retro Music", "Minimalist", "3D Album Frame", "Cinematic Music"])
+
+
+def studio_song():
+    tab("Studio")
+    scroll_to("Pakai yang sedang diputar"); tap("Pakai yang sedang diputar")
+    wait("Pratinjau desain Video Lirik", 30)
+    return "the song alone is enough"
 
 
 def studio_themes():
@@ -1159,20 +1198,24 @@ def studio_themes():
     assert session()[0] == 3, "the song does not play along"
     shot("studio_together")
     tap("Hentikan lagu")
+    step("Lagu")
     scroll_to("Judul lagu")
     wait("Bergerak mengikuti lagu asli", 40)
+    step("Lirik")
     scroll_to("Lirik bagian ini")
     type_lines("Lirik bagian ini", "Malam ini kita menyanyi", "Sampai pagi datang", "Jangan pulang dulu")
-    if "mInputShown=true" in sh("dumpsys input_method"):
-        sh("input keyevent KEYCODE_BACK")
-        time.sleep(1)
-    return save_templates(["Senja", "Kaca Bening", "Warna Album", "Hitam Pekat", "Putih Bersih", "Neon", "Kaset Retro", "Merah Muda", "Hutan", "Laut", "Kopi Pagi", "Panggung Merah"], "Tema")
+    hide_keyboard()
+    made = save_templates(["Kartu Lirik"])
+    step("Gaya")
+    tap("Video Lirik")
+    return made + "; " + save_templates(["Senja", "Kaca Bening", "Warna Album", "Hitam Pekat", "Putih Bersih", "Neon", "Kaset Retro", "Merah Muda", "Hutan", "Laut", "Kopi Pagi", "Panggung Merah"], "Tema")
 
 
 def save_templates(names, head="Bingkai"):
     w, h = size()
     made = 0
     for name in names:
+        step("Gaya")
         for _ in range(20):
             n = find(head)
             if n and n[2][3] < h * 0.72:
@@ -1190,14 +1233,14 @@ def save_templates(names, head="Bingkai"):
         export("PNG")
         assert len(saved_files("PNG")) == len(before) + 1, f"{name}: no file"
         made += 1
-        for _ in range(9):
-            swipe(-0.25)
     os.makedirs(f"{OUT}/png", exist_ok=True)
     adb("pull", "/sdcard/Pictures/Kmusic/.", f"{OUT}/png", timeout=120)
     return f"{made} templates saved as PNG"
 
 
 def export(kind, seconds=30):
+    if not find("Simpan ke galeri"):
+        step("Simpan")
     scroll_to("Simpan ke galeri", tries=16)
     before = saved_files(kind)
     tap(kind)
@@ -1230,38 +1273,67 @@ def studio_jpg_and_mp4():
     return f"{info['width']}x{info['height']}, {info['nb_read_frames']} frames, {float(info['duration']):.2f} s, sound up to {loud.group(1)} dB, made in {took:.0f} s"
 
 
-def studio_albums():
-    for i in range(1, 5):
-        adb("push", f"e2e-in/album{i}.jpg", f"/sdcard/Pictures/album{i}.jpg")
-        sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/album{i}.jpg")
+def put_picture(name):
+    adb("push", f"e2e-in/{name}", f"/sdcard/Pictures/{name}")
+    sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/{name}")
     time.sleep(3)
-    for _ in range(12):
-        if find("Bingkai"):
-            break
-        swipe(-0.3)
+
+
+def studio_albums():
+    """A picture of the user's own in one of the places, in the frame with albums around the photo."""
+    put_picture("album1.jpg")
+    kind("Album melayang")
+    step("Gaya")
     scroll_to("3D Dikelilingi Album"); tap("3D Dikelilingi Album")
-    scroll_to("Ganti dengan foto lain"); tap("Ganti dengan foto lain")
-    time.sleep(4)
-    thumbs = [n for n in nodes() if re.search(r"photo taken|media item|image/|\.jpg", n[1] + n[0], re.I)][:4]
-    assert thumbs, f"picker shows {[t or d for t, d, *_ in nodes()][:30]}"
-    for n in thumbs:
-        b = n[2]
-        sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
-        time.sleep(1)
-    shot("albums_picker")
-    done = next(n for n in (find(x, exact=False) for x in ("Add", "Done", "Select")) if n)
-    b = done[2]
-    sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
-    wait("foto pilihanmu", 15, exact=False)
-    for _ in range(12):
-        if find("Pratinjau desain", exact=False):
-            break
-        swipe(-0.3)
-    time.sleep(1)
+    scroll_to("Album 2"); tap("Album 2")
+    tap("Unggah foto dari HP")
+    pick_file("album1")
+    wait("Judul di kartu", 15)
+    shot("albums_own")
+    tap("Selesai")
+    show_preview()
     shot("albums")
     export("PNG")
     adb("pull", sorted(saved_files("PNG"))[-1], f"{OUT}/albums.png", timeout=120)
-    return f"{len(thumbs)} pictures chosen"
+    return "own picture stands beside the photo"
+
+
+def studio_floating():
+    """Cards with found albums hang in the photo, and the person in it stands before them."""
+    put_picture("orang.png")
+    kind("Album melayang")
+    tap("Pilih foto")
+    pick_file("orang")
+    step("Gaya")
+    for place, query in (("Album 2", "hindia"), ("Album 3", "feast peradaban"), ("Album 4", "dewa 19")):
+        scroll_to(place); tap(place)
+        type_lines("Cari lagu atau album", query)
+        sh("input keyevent KEYCODE_ENTER")
+        time.sleep(1)
+        first = None
+        for _ in range(20):
+            # Below the upload button the answers begin; the first one is enough.
+            edge = wait("Unggah foto dari HP")[2][3]
+            first = next((n for n in nodes() if n[0] and n[2][1] > edge), None)
+            if first:
+                break
+            time.sleep(1)
+        assert first, f"no album for {query}"
+        shot("albums_found")
+        b = first[2]
+        sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
+        time.sleep(3)
+        assert not find(place), f"{place} is still empty"
+    scroll_to("Orang di depan album")
+    wait("Orang di fotomu berdiri", 30, exact=False)
+    shot("floating_style")
+    show_preview()
+    shot("floating")
+    export("PNG")
+    adb("pull", sorted(saved_files("PNG"))[-1], f"{OUT}/floating_still.png", timeout=120)
+    export("Video MP4", 260)
+    adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/floating.mp4", timeout=120)
+    return "three albums found, person in front, saved as PNG and MP4"
 
 
 def studio_share():
@@ -1286,6 +1358,7 @@ GROUPS = {
     "studio-1": [local_file, studio_open, templates_1],
     "studio-2": [local_file, studio_open, templates_2],
     "studio-3": [local_file, studio_themes],
+    "studio-4": [local_file, studio_song, studio_floating],
 }
 
 adb("wait-for-device")

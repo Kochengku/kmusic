@@ -46,8 +46,10 @@ import kotlin.random.Random
  */
 class StudioRenderer(
     private val context: Context, private val photo: Bitmap, cover: Bitmap?, private val envelope: FloatArray?,
-    /** Four pictures of the user's choice for the frame that stands between albums; without them the cover of the song. */
-    private val albums: List<Bitmap>,
+    /** Four places for albums of the user's choice. */
+    private val albums: List<AlbumCard?>,
+    /** The people of the photo without their background. */
+    private val front: Bitmap?,
 ) {
     private val soft = blurred(photo)
     private val tint = dominantColor(photo)
@@ -96,6 +98,7 @@ class StudioRenderer(
             clipRect(0f, 0f, 1080f, h)
             when (spec.template) {
                 Template.LYRIC_VIDEO -> lyricVideo()
+                Template.FLOATING -> floating()
                 Template.AROUND -> around()
                 Template.PLAYER -> player()
                 Template.DARK_GLASS -> darkGlass()
@@ -355,12 +358,90 @@ class StudioRenderer(
         extras(290f, y + (if (tall) 210f else 130f), 500f, if (tall) 90f else 50f)
     }
 
+    /** Where a card hangs in the photo: its middle on a 1080 x 1920 page, its size, how far it turns to the middle and how it leans. */
+    private class Seat(val x: Float, val y: Float, val size: Float, val turn: Float, val lean: Float)
+    private val seats = listOf(Seat(250f, 706f, 0.86f, 34f, 5f), Seat(856f, 772f, 0.8f, -34f, 4.5f), Seat(226f, 1388f, 0.82f, 34f, -4.5f), Seat(862f, 1453f, 0.74f, -34f, -3f))
+    private val softCovers = HashMap<Bitmap, Bitmap>()
+
+    /** Player cards hang in the photo and rise and sink, each in its own time; whoever is in the photo stands before them. */
+    private fun Canvas.floating() {
+        val page = RectF(0f, 0f, 1080f, h)
+        photo(page, 0f)
+        vertical(Color.argb(20, 0, 0, 0), Color.argb(90, 0, 0, 0))
+        drift()
+        particles()
+        val turns = max(1, s.seconds / 5)
+        seats.forEachIndexed { i, seat ->
+            // The first place belongs to the song of the design until the user fills it.
+            val card = albums.getOrNull(i) ?: if (i == 0 && s.title.isNotEmpty()) AlbumCard(s.title, s.artist, cover, s.durationMs) else return@forEachIndexed
+            val size = seat.size * (if (tall) 1f else 0.62f) * (1f + 0.012f * pulse)
+            val y = seat.y * h / 1920f + (if (tall) 24f else 15f) * wave(turns, i * 0.27f)
+            withSave {
+                rotate(seat.lean + 0.8f * wave(turns, i * 0.27f + 0.25f), seat.x, y)
+                tilted(seat.x, y, 0f, seat.turn, 14f) {
+                    translate(seat.x - 260f * size, y - 390f * size)
+                    scale(size, size)
+                    albumCard(card, 0.12f + 0.17f * i)
+                }
+            }
+        }
+        extras(290f, h - 110f, 500f, if (tall) 90f else 50f)
+        if (s.front && front != null) photo(page, 0f, layer = front)
+    }
+
+    /** A player of 520 x 780 dressed in the blurred colours of its cover; [played] is how much of the song has passed. */
+    private fun Canvas.albumCard(card: AlbumCard, played: Float) {
+        val r = RectF(0f, 0f, 520f, 780f)
+        glowFrame(r, 40f)
+        shadow(r, 40f)
+        image(softCovers.getOrPut(card.picture) { blurred(card.picture) }, r, 40f)
+        fill.reset(Color.argb(105, 0, 0, 0))
+        drawRoundRect(r, 40f, 40f, fill)
+        edge(r, 40f)
+        image(card.picture, RectF(35f, 36f, 485f, 486f), 22f)
+        val quiet = Color.argb(170, 255, 255, 255)
+        label(card.title, 38f, 538f, 400f, 32f, Color.WHITE, bold = true)
+        label(card.artist, 38f, 575f, 400f, 28f, quiet)
+        bars(446f, 560f, 40f, 24f, 5, quiet)
+        fun rail(x: Float, y: Float, w: Float, part: Float, thick: Float) {
+            line.reset(Color.argb(70, 255, 255, 255), thick)
+            drawLine(x, y, x + w, y, line)
+            line.reset(Color.argb(225, 255, 255, 255), thick)
+            drawLine(x, y, x + w * part, y, line)
+        }
+        val part = (played + t * 1000f / max(60_000L, card.durationMs)).coerceAtMost(1f)
+        rail(40f, 602f, 440f, part, 6f)
+        if (card.durationMs > 0) {
+            val at = (card.durationMs * part).toLong()
+            label(formatDuration(at), 38f, 630f, 90f, 19f, quiet)
+            label("-" + formatDuration(card.durationMs - at), 482f, 630f, 90f, 19f, quiet, end = true)
+        }
+        fill.reset(Color.WHITE)
+        for (side in intArrayOf(-1, 1)) {
+            drawRoundRect(260f + side * 11f - 6f, 642f, 260f + side * 11f + 6f, 686f, 4f, 4f, fill)
+            path.rewind()
+            for (x in floatArrayOf(112f, 138f)) { path.moveTo(260f + side * x, 647f); path.lineTo(260f + side * (x + 26f), 664f); path.lineTo(260f + side * x, 681f); path.close() }
+            drawPath(path, fill)
+        }
+        rail(84f, 714f, 352f, 0.45f, 8f)
+        fill.reset(quiet)
+        for (x in floatArrayOf(44f, 458f)) { path.rewind(); path.moveTo(x, 710f); path.lineTo(x + 6f, 710f); path.lineTo(x + 14f, 703f); path.lineTo(x + 14f, 725f); path.lineTo(x + 6f, 718f); path.lineTo(x, 718f); path.close(); drawPath(path, fill) }
+        line.reset(quiet, 2.5f)
+        drawArc(470f, 706f, 482f, 722f, -60f, 120f, false, line)
+        if (s.maker.isNotEmpty()) {
+            fill.reset(Color.argb(50, 255, 255, 255))
+            drawRoundRect(175f, 731f, 345f, 767f, 18f, 18f, fill)
+            label(s.maker, 260f, 756f, 150f, 20f, Color.WHITE, center = true)
+        }
+    }
+
     /** The photo stands in front as a solid sleeve; four albums float around it, turned towards it. */
     private fun Canvas.around() {
         full(soft, 1.2f)
         drawColor(Color.argb(128, 12, 12, 14))
         drift()
         particles()
+        val chosen = albums.filterNotNull()
         val cy = if (tall) 790f else 410f
         val size = (if (tall) 384f else 300f) * (1f + 0.03f * pulse)
         for (i in 0..3) {
@@ -374,7 +455,7 @@ class StudioRenderer(
                 tilted(x, y, -row * 5f, -side * 30f) {
                     shadow(r, 18f)
                     sleeve(r, 18f, 8, side * 2.2f)
-                    image(albums.getOrNull(i) ?: cover, r, 18f)
+                    image(chosen.getOrNull(i % max(1, chosen.size))?.picture ?: cover, r, 18f)
                     edge(r, 18f)
                 }
             }
@@ -491,6 +572,7 @@ class StudioRenderer(
 
     /** The line that is sung now, over the finished picture. */
     private fun Canvas.lyrics(x: Float, y: Float, width: Int, size: Float) {
+        if (!s.showLyrics) return
         val now = t * 1000
         val i = s.lyrics.indexOfLast { it.at <= now }
         val current = s.lyrics.getOrNull(i) ?: return
@@ -624,11 +706,11 @@ class StudioRenderer(
         drawCircle(cx, cy, r * 0.32f, line)
     }
 
-    private fun Canvas.tilted(cx: Float, cy: Float, rx: Float = 4f * wave(1, 0.25f), ry: Float = 9f * wave(1), block: Canvas.() -> Unit) {
+    private fun Canvas.tilted(cx: Float, cy: Float, rx: Float = 4f * wave(1, 0.25f), ry: Float = 9f * wave(1), away: Float = 26f, block: Canvas.() -> Unit) {
         // The album templates are always turned; the others only with the effect on.
-        if (!has(Effect.TILT) && s.template != Template.ALBUM_3D && s.template != Template.AROUND) return block()
+        if (!has(Effect.TILT) && s.template != Template.ALBUM_3D && s.template != Template.AROUND && s.template != Template.FLOATING) return block()
         camera.save()
-        camera.setLocation(0f, 0f, -26f)
+        camera.setLocation(0f, 0f, -away)
         camera.rotateX(rx)
         camera.rotateY(ry)
         camera.getMatrix(warp)
@@ -640,7 +722,7 @@ class StudioRenderer(
     }
 
     /** The user's photo, cropped to fill [r]. With parallax it slides a little inside its frame. */
-    private fun Canvas.photo(r: RectF, radius: Float, extraZoom: Float = 1f) {
+    private fun Canvas.photo(r: RectF, radius: Float, extraZoom: Float = 1f, layer: Bitmap = photo) {
         val move = has(Effect.PARALLAX)
         val zoom = s.zoom * extraZoom * if (move) 1.08f else 1f
         val k = max(r.width() / photo.width, r.height() / photo.height) * zoom
@@ -648,7 +730,7 @@ class StudioRenderer(
         val freeY = (photo.height * k - r.height()) / 2
         val dx = (s.photoX + if (move) 0.35f * wave(1) else 0f).coerceIn(-1f, 1f) * freeX
         val dy = (s.photoY + if (move) 0.2f * wave(1, 0.25f) else 0f).coerceIn(-1f, 1f) * freeY
-        textured(photo, k, r.centerX() - photo.width * k / 2 + dx, r.centerY() - photo.height * k / 2 + dy)
+        textured(layer, k, r.centerX() - photo.width * k / 2 + dx, r.centerY() - photo.height * k / 2 + dy)
         drawRoundRect(r, radius, radius, fill)
     }
 

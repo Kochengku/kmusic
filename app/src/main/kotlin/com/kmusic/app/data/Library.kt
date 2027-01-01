@@ -56,6 +56,10 @@ class Library(private val context: Context, val http: Http, val dao: MusicDao, p
         pickRelease(http.json("https://api.deezer.com/search?limit=15&q=${enc(ask)}").optJSONArray("data").objects(), track)
     }
 
+    /** Songs with their real covers, for designs that show several albums. */
+    suspend fun albums(query: String): List<Release> =
+        http.json("https://api.deezer.com/search?limit=40&q=${enc(query)}").optJSONArray("data").objects().map(::release).filter { it.cover.isNotEmpty() }.distinctBy { it.title to it.artist }
+
     suspend fun saveLyrics(track: Track, text: String): Unit = withContext(Dispatchers.IO) {
         lyricsFile(track).run { if (text.isBlank()) delete() else { parentFile?.mkdirs(); writeText(text.take(20_000)) } }
     }

@@ -21,6 +21,7 @@ data class Prefs(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val highQuality: Boolean = true,
     val skipSilence: Boolean = false,
+    val louder: Boolean = true,
     val island: Boolean = false,
     val reduceMotion: Boolean = false,
     val batterySaver: Boolean = false,
@@ -43,6 +44,7 @@ class Settings(private val context: Context) {
         val THEME = stringPreferencesKey("theme")
         val HIGH_QUALITY = booleanPreferencesKey("high_quality")
         val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
+        val LOUDER = booleanPreferencesKey("louder")
         val ISLAND = booleanPreferencesKey("island")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val BATTERY_SAVER = booleanPreferencesKey("battery_saver")
@@ -59,6 +61,7 @@ class Settings(private val context: Context) {
             theme = ThemeMode.entries.find { it.name == p[THEME] } ?: ThemeMode.SYSTEM,
             highQuality = p[HIGH_QUALITY] ?: true,
             skipSilence = p[SKIP_SILENCE] ?: false,
+            louder = p[LOUDER] ?: true,
             island = p[ISLAND] ?: false,
             reduceMotion = p[REDUCE_MOTION] ?: false,
             batterySaver = p[BATTERY_SAVER] ?: false,
