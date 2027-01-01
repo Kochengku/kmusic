@@ -14,8 +14,8 @@ android {
         applicationId = "com.kmusic.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
         // The owner's keys, from CI secrets. The YouTube key must be locked in Google Cloud to this app and its signature,
         // because anyone can read it out of the APK.
         buildConfigField("String", "YOUTUBE_KEY", "\"${System.getenv("KMUSIC_YOUTUBE_KEY").orEmpty()}\"")

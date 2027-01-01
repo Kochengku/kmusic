@@ -2,6 +2,7 @@ package com.kmusic.app
 
 import com.kmusic.app.studio.stillAt
 import com.kmusic.app.studio.StudioSpec
+import com.kmusic.app.studio.Template
 import com.kmusic.app.player.Videos
 import com.kmusic.app.data.*
 import com.kmusic.app.studio.Pcm
@@ -167,7 +168,10 @@ class DataTest {
         assertEquals(emptyList<LyricLine>(), clipLines(song, 0, 5_000))
         assertEquals(listOf(0L, 4_000L), spread(listOf("a", "b"), 8_000).map { it.at })
         assertEquals(emptyList<LyricLine>(), spread(emptyList(), 8_000))
-        assertEquals(1.25f, StudioSpec(lyrics = listOf(LyricLine(0, ""), LyricLine(500, "a"), LyricLine(2_000, "b"))).stillAt(), 0.001f)
+        val still = StudioSpec(Template.DARK_GLASS, lyrics = listOf(LyricLine(0, ""), LyricLine(500, "a"), LyricLine(2_000, "b")))
+        assertEquals(1.25f, still.stillAt(), 0.001f)
+        // The lyric video is still dark then, so its picture shows the next line.
+        assertEquals(8.5f, still.with(Template.LYRIC_VIDEO).stillAt(), 0.001f)
     }
 
     @Test fun songsAreRecognised() {

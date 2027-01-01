@@ -31,6 +31,7 @@ import androidx.core.graphics.get
 import androidx.core.graphics.scale
 import androidx.core.graphics.withSave
 import com.kmusic.app.data.formatDuration
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -52,6 +53,8 @@ class StudioRenderer(
     private val tint = dominantColor(photo)
     /** The place of an album never shows the user's photo. */
     private val cover = cover ?: blankCover(tint)
+    private val coverSoft by lazy { if (this.cover === photo) soft else blurred(this.cover) }
+    private val coverTint by lazy { dominantColor(this.cover) }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
@@ -92,6 +95,7 @@ class StudioRenderer(
             scale(width / 1080f, width / 1080f)
             clipRect(0f, 0f, 1080f, h)
             when (spec.template) {
+                Template.LYRIC_VIDEO -> lyricVideo()
                 Template.AROUND -> around()
                 Template.PLAYER -> player()
                 Template.DARK_GLASS -> darkGlass()
@@ -104,7 +108,7 @@ class StudioRenderer(
                 Template.VINYL -> vinyl()
                 Template.LYRICS -> lyricCard()
             }
-            lyrics()
+            if (spec.template != Template.LYRIC_VIDEO) lyrics(540f, h * spec.lyricY, 920, if (tall) 74f else 56f)
         }
     }
 
@@ -112,6 +116,88 @@ class StudioRenderer(
     private val shift get() = s.textY * (if (tall) 260f else 110f)
 
     // Templates
+
+    /** A player card standing in the blurred light of its own cover. It grows out of the dark and sinks back, so the loop has no seam. */
+    private fun Canvas.lyricVideo() {
+        full(coverSoft, 1.35f)
+        drawColor(s.theme.shade.toInt())
+        vertical(Color.TRANSPARENT, Color.argb(120, 0, 0, 0))
+        lights(1f)
+        particles()
+        val open = 1f - (1f - (t / 1.5f).coerceAtMost(1f)).let { it * it * it }
+        val size = (if (tall) 1f else 0.84f) * (0.5f + 0.5f * open) * (1f + 0.014f * pulse)
+        withSave {
+            translate(540f, h / 2)
+            scale(size, size)
+            translate(-540f, -956f)
+            tilted(540f, 956f, 2f * wave(1, 0.25f), -4f + 3.5f * wave(1)) { playerCard() }
+        }
+        lights(0.3f) // a little of it falls on the card too
+        extras(290f, h - 110f, 500f, if (tall) 90f else 0f)
+        val dark = max(1f - t / 0.7f, 1f - (loop - t) / 0.7f).coerceIn(0f, 1f)
+        drawColor(Color.argb((255 * dark).toInt(), 0, 0, 0))
+    }
+
+    private fun Canvas.playerCard() {
+        val theme = s.theme
+        val ink = theme.ink.toInt()
+        val panel = if (theme.panel == 0L) ColorUtils.blendARGB(coverTint, Color.BLACK, 0.2f) else theme.panel.toInt()
+        val card = RectF(190f, 401f, 890f, 1511f)
+        glowFrame(card, 34f)
+        shadow(card, 34f)
+        fill.reset(Color.BLACK)
+        fill.shader = LinearGradient(0f, card.top, 0f, card.bottom, panel, ColorUtils.setAlphaComponent(panel, Color.alpha(panel) * 4 / 5), Shader.TileMode.CLAMP)
+        drawRoundRect(card, 34f, 34f, fill)
+        if (theme.glow) tube(card, 34f, s.accent) else if (Color.alpha(panel) < 128) edge(card, 34f)
+        val art = RectF(225f, 469f, 855f, 1099f)
+        image(cover, art, 38f)
+        lyrics(540f, art.top + art.height() * (0.5f + s.lyricY / 2), 570, 50f)
+        label(s.title, 227f, 1158f, 540f, 44f, ink, bold = true)
+        label(s.artist, 227f, 1210f, 540f, 35f, ColorUtils.setAlphaComponent(ink, 215))
+        line.reset(ink, 4f)
+        drawCircle(827f, 1163f, 23f, line)
+        drawLine(817f, 1163f, 837f, 1163f, line)
+        drawLine(827f, 1153f, 827f, 1173f, line)
+
+        val now = t.toInt()
+        label("00:%02d".format(Locale.ROOT, now), 213f, 1297f, 90f, 22f, ink)
+        label("-00:%02d".format(Locale.ROOT, s.seconds - now), 874f, 1297f, 90f, 22f, ink, end = true)
+        line.reset(ColorUtils.setAlphaComponent(ink, 60), 9f)
+        drawLine(290f, 1289f, 776f, 1289f, line)
+        line.reset(s.accent, 9f)
+        drawLine(290f, 1289f, 290f + 486f * t / loop, 1289f, line)
+
+        // Sound going out to a speaker.
+        line.reset(ink, 5f)
+        for (r in intArrayOf(12, 21, 30)) drawArc(272f - r, 1367f - r, 272f + r, 1367f + r, 130f, 280f, false, line)
+        fill.reset(ink)
+        path.rewind(); path.moveTo(272f, 1368f); path.lineTo(252f, 1397f); path.lineTo(292f, 1397f); path.close()
+        drawPath(path, fill)
+        for (side in intArrayOf(-1, 1)) {
+            val x = 540f + side * 139f
+            path.rewind(); path.moveTo(x - side * 15f, 1349f); path.lineTo(x + side * 11f, 1367f); path.lineTo(x - side * 15f, 1385f); path.close()
+            drawPath(path, fill)
+            drawRoundRect(x + side * 15f - 3f, 1349f, x + side * 15f + 3f, 1385f, 3f, 3f, fill)
+            drawRoundRect(540f + side * 11f - 7f, 1339f, 540f + side * 11f + 7f, 1395f, 4f, 4f, fill)
+            // One earbud of the pair.
+            drawCircle(808f + side * 18f, 1352f, 14f, fill)
+            drawRoundRect(808f + side * 11f - 4f, 1352f, 808f + side * 11f + 4f, 1397f, 4f, 4f, fill)
+        }
+        label(s.maker, 540f, 1452f, 500f, 27f, ink, bold = true, center = true)
+    }
+
+    /** Coloured light that swells and leaves from different sides, like a lamp passing behind the camera. */
+    private fun Canvas.lights(strength: Float) {
+        if (!has(Effect.GRADIENT) || s.theme.warm == 0L) return
+        val turns = max(1, s.seconds / 5)
+        fun lamp(x: Float, y: Float, color: Long, cycles: Int, phase: Float) {
+            val power = wave(cycles, phase)
+            if (power > 0) radial(x, y * h, 1000f, ColorUtils.setAlphaComponent(color.toInt(), (150 * power * strength).toInt()))
+        }
+        lamp(1000f, 0.05f, s.theme.warm, turns, 0f)
+        lamp(40f, 0.6f, s.theme.cool, turns, 0.5f)
+        lamp(0f, 0.95f, s.theme.warm, turns + 1, 0.7f)
+    }
 
     private fun Canvas.player() {
         backdrop(ColorUtils.blendARGB(tint, Color.BLACK, 0.35f), 0xFF0E0E0F.toInt())
@@ -394,17 +480,17 @@ class StudioRenderer(
         extras(90f, h - if (tall) 210f else 60f, 900f, if (tall) 110f else 70f)
     }
 
-    private fun paragraph(value: CharSequence, size: Float, color: Int): StaticLayout {
+    private fun paragraph(value: CharSequence, size: Float, color: Int, width: Int): StaticLayout {
         typeface(true)
         text.color = color
         text.textSize = size
         text.textAlign = Paint.Align.LEFT
-        return StaticLayout.Builder.obtain(value, 0, value.length, text, 920).setAlignment(Layout.Alignment.ALIGN_CENTER)
+        return StaticLayout.Builder.obtain(value, 0, value.length, text, width).setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setLineSpacing(0f, 1.08f).setMaxLines(4).setEllipsize(TextUtils.TruncateAt.END).build()
     }
 
     /** The line that is sung now, over the finished picture. */
-    private fun Canvas.lyrics() {
+    private fun Canvas.lyrics(x: Float, y: Float, width: Int, size: Float) {
         val now = t * 1000
         val i = s.lyrics.indexOfLast { it.at <= now }
         val current = s.lyrics.getOrNull(i) ?: return
@@ -412,14 +498,12 @@ class StudioRenderer(
         // Short lines fade faster, so every line is fully there for at least half of its time.
         val edge = min(220f, (end - current.at) / 4).coerceAtLeast(1f)
         val fade = min((now - current.at) / edge, (end - now) / edge).coerceIn(0f, 1f)
-        val size = if (tall) 74f else 56f
-        val y = h * s.lyricY
         val soft = (255 * fade).toInt()
         fun put(value: CharSequence, big: Float, color: Int, middle: Float, above: Boolean? = null) = withSave {
             if (value.isEmpty()) return@withSave
             text.setShadowLayer(26f, 0f, 3f, Color.argb(Color.alpha(color) * 9 / 10, 0, 0, 0))
-            val block = paragraph(value, big, color)
-            translate(80f, if (above == null) middle - block.height / 2f else if (above) middle - block.height else middle)
+            val block = paragraph(value, big, color, width)
+            translate(x - width / 2f, if (above == null) middle - block.height / 2f else if (above) middle - block.height else middle)
             block.draw(this)
             text.clearShadowLayer()
         }
@@ -435,7 +519,7 @@ class StudioRenderer(
             }
             LyricStyle.STACK -> {
                 put(current.text, size, Color.WHITE, y)
-                val half = paragraph(current.text, size, Color.WHITE).height / 2f + 26f
+                val half = paragraph(current.text, size, Color.WHITE, width).height / 2f + 26f
                 s.lyrics.getOrNull(i - 1)?.let { put(it.text, size * 0.66f, Color.argb(120, 255, 255, 255), y - half, above = true) }
                 s.lyrics.getOrNull(i + 1)?.let { put(it.text, size * 0.66f, Color.argb(120, 255, 255, 255), y + half, above = false) }
             }
@@ -591,7 +675,7 @@ class StudioRenderer(
         fill.reset(Color.BLACK)
         warp.setScale(k, k)
         warp.postTranslate(x, y)
-        if (b === photo || b === soft) fill.colorFilter = filters[s.look]
+        if (b === photo || b === soft || s.template == Template.LYRIC_VIDEO) fill.colorFilter = filters[s.look]
         fill.shader = shaders.getOrPut(b) { BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }.apply { setLocalMatrix(warp) }
     }
 
@@ -769,7 +853,7 @@ class StudioRenderer(
 }
 
 /** For a song without a cover: a colour of its own with four bars. */
-private fun blankCover(color: Int): Bitmap {
+internal fun blankCover(color: Int): Bitmap {
     val out = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     Canvas(out).apply {

@@ -111,6 +111,7 @@ import com.kmusic.app.data.formatDuration
 import com.kmusic.app.data.songName
 import com.kmusic.app.data.toTrack
 import com.kmusic.app.data.userMessage
+import com.kmusic.app.player.HOLD
 import com.kmusic.app.player.Videos
 import com.kmusic.app.player.videoError
 import kotlinx.coroutines.flow.drop
@@ -481,6 +482,11 @@ private fun Player(videos: Videos, remote: Remote, native: Boolean, modifier: Mo
         Log.i("Kmusic", "YouTube page")
         web.loadDataWithBaseURL(origin, page(video, origin), "text/html", "utf-8", null)
         remote.page = !video.playlist
+    }
+    LaunchedEffect(videos.wish) {
+        val ms = videos.wish ?: return@LaunchedEffect
+        if (ms == HOLD) remote.pause() else { videos.at(ms); remote.seek(ms); remote.play() }
+        videos.wish = null
     }
     LaunchedEffect(Unit) { context.app.sleep.collect { remote.pause() } }
     // Our own music starting again, for example from the notification, ends the video.

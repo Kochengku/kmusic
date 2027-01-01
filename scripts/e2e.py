@@ -734,10 +734,17 @@ def song_with_cover(row):
     wait("Lagu dikenali", 40, exact=False)
     shot("youtube_studio")
     tap("Tutup pemutar")
+    # No photo was chosen: cover and lyrics alone make the video.
+    wait("Pratinjau desain Video Lirik", 20)
+    export("Video MP4", 220)
+    adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/lyric_video.mp4", timeout=120)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{OUT}/lyric_video.mp4", "-vf", "fps=1,scale=240:-1,tile=8x2", "-frames:v", "1", f"{OUT}/lyric_video.png"])
     # Any picture will do as the photo; around it the cover of the record has to appear.
     sh("screencap -p /sdcard/Pictures/foto.png; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/foto.png")
     time.sleep(4)
-    for _ in range(4):
+    for _ in range(14):
+        if find("Pilih foto"):
+            break
         swipe(-0.3)
     tap("Pilih foto")
     pick_file("foto")
@@ -1137,12 +1144,32 @@ def templates_2():
     return save_templates(["Retro Music", "Minimalist", "3D Album Frame", "Cinematic Music", "Kartu Lirik"])
 
 
-def save_templates(names):
+def studio_themes():
+    """The lyric video needs no photo; here the song has to bring everything."""
+    tab("Studio")
+    scroll_to("Pakai yang sedang diputar"); tap("Pakai yang sedang diputar")
+    wait("Pratinjau desain Video Lirik", 30)
+    wait("Bergerak mengikuti lagu asli", 40)
+    tap("Dengarkan dengan lagunya")
+    time.sleep(3)
+    wait("Hentikan lagu")
+    assert session()[0] == 3, "the song does not play along"
+    shot("studio_together")
+    tap("Hentikan lagu")
+    scroll_to("Lirik bagian ini")
+    type_lines("Lirik bagian ini", "Malam ini kita menyanyi", "Sampai pagi datang", "Jangan pulang dulu")
+    if "mInputShown=true" in sh("dumpsys input_method"):
+        sh("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    return save_templates(["Senja", "Kaca Bening", "Warna Album", "Hitam Pekat", "Putih Bersih", "Neon", "Kaset Retro", "Merah Muda", "Hutan", "Laut", "Kopi Pagi", "Panggung Merah"], "Tema")
+
+
+def save_templates(names, head="Bingkai"):
     w, h = size()
     made = 0
     for name in names:
         for _ in range(20):
-            n = find("Bingkai")
+            n = find(head)
             if n and n[2][3] < h * 0.72:
                 break
             swipe(0.2)
@@ -1150,7 +1177,7 @@ def save_templates(names):
             n = find(name)
             if n and n[2][0] > 0 and n[2][2] < w:
                 break
-            y = find("Bingkai")[2][3] + 90
+            y = find(head)[2][3] + 90
             sh(f"input swipe {int(w * 0.75)} {y} {int(w * 0.4)} {y} 300")
             time.sleep(0.8)
         tap(name)
@@ -1182,15 +1209,15 @@ def export(kind, seconds=30):
 
 def studio_jpg_and_mp4():
     export("JPG")
-    took = export("Video MP4", 170)
+    took = export("Video MP4", 220)
     shot("exported")
     path = sorted(saved_files("Video MP4"))[-1]
     adb("pull", path, f"{OUT}/video.mp4", timeout=120)
     info = json.loads(subprocess.run(
         ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,nb_read_frames,duration", "-of", "json", f"{OUT}/video.mp4"],
         capture_output=True, text=True).stdout)["streams"][0]
-    assert info["codec_name"] == "h264" and info["width"] == 720 and int(info["nb_read_frames"]) >= 230, info
-    assert 7.5 < float(info["duration"]) < 8.5, info
+    assert info["codec_name"] == "h264" and info["width"] == 720 and int(info["nb_read_frames"]) >= 440, info
+    assert 14.5 < float(info["duration"]) < 15.5, info
     heard = subprocess.run(["ffmpeg", "-i", f"{OUT}/video.mp4", "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
     loud = re.search(r"max_volume: (-?[\d.]+) dB", heard)
     assert "Audio: aac" in heard and loud and float(loud.group(1)) > -20, f"the song is not in the video: {heard[-600:]}"
@@ -1253,6 +1280,7 @@ GROUPS = {
     "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share],
     "studio-1": [local_file, studio_open, templates_1],
     "studio-2": [local_file, studio_open, templates_2],
+    "studio-3": [local_file, studio_themes],
 }
 
 adb("wait-for-device")

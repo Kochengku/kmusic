@@ -32,8 +32,10 @@ enum class Format(val label: String, val mime: String, val ext: String) {
 
 /** A picture shows the design while a line is fully there, not between two lines. */
 fun StudioSpec.stillAt(): Float {
-    val first = lyrics.indexOfFirst { it.text.isNotEmpty() }.takeIf { it >= 0 } ?: return 1.6f
-    return (lyrics[first].at + (lyrics.getOrNull(first + 1)?.at ?: (seconds * 1000L))) / 2000f
+    // The lyric video comes out of the dark first.
+    val begin = if (template == Template.LYRIC_VIDEO) 2_000L else 0L
+    val first = lyrics.indices.firstOrNull { lyrics[it].text.isNotEmpty() && (lyrics.getOrNull(it + 1)?.at ?: Long.MAX_VALUE) > begin } ?: return maxOf(1.6f, begin / 1000f)
+    return (maxOf(lyrics[first].at, begin) + (lyrics.getOrNull(first + 1)?.at ?: (seconds * 1000L))) / 2000f
 }
 
 suspend fun exportImage(renderer: StudioRenderer, spec: StudioSpec, seconds: Float, format: Format, out: File) =

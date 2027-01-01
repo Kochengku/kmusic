@@ -14,6 +14,7 @@ private const val ENDED = 0
 private const val PLAYING = 1
 private const val PAUSED = 2
 private const val BUFFERING = 3
+const val HOLD = -1
 
 /**
  * What YouTube's own player should play. The player itself belongs to the screen, because YouTube only allows it
@@ -37,6 +38,8 @@ class Videos(private val say: (String) -> Unit, private val record: (Track) -> U
     private var stuck by mutableStateOf(false)
     /** The user's wish to see the video. */
     var bare by mutableStateOf(false)
+    /** Where Studio wants the song to go on, or [HOLD]; the player on the screen fulfils it. */
+    var wish by mutableStateOf<Int?>(null)
     var durationMs by mutableIntStateOf(0); private set
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF); private set
     private var skipped = 0

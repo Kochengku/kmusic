@@ -186,6 +186,6 @@ private val Privacy = listOf(
 
 private val Licenses = listOf(
     "Apache License 2.0" to "AndroidX, Jetpack Compose, Material 3, Media3 ExoPlayer, Room, DataStore, Kotlin, Kotlin Coroutines, Guava, OkHttp, Okio, Coil, Material Symbols.\nhttps://www.apache.org/licenses/LICENSE-2.0",
-    "SIL Open Font License 1.1" to "Plus Jakarta Sans, Righteous, DM Serif Display, VT323, Caveat.\nhttps://openfontlicense.org",
+    "SIL Open Font License 1.1" to "Plus Jakarta Sans, Righteous, DM Serif Display, VT323, Caveat, Nunito.\nhttps://openfontlicense.org",
     "Musik" to "Setiap lagu milik artisnya dan memakai lisensi yang tertulis di layar pemutar. Banyak lisensi Creative Commons melarang pemakaian komersial. Periksa halaman sumber sebelum memakai lagu untuk keperluan lain.",
 )

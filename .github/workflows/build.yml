@@ -71,6 +71,7 @@ jobs:
           - { api: 35, target: google_apis, group: studio }
           - { api: 35, target: google_apis, group: studio-1 }
           - { api: 35, target: google_apis, group: studio-2 }
+          - { api: 35, target: google_apis, group: studio-3 }
           - { api: 26, target: google_apis, group: core }
           - { api: 26, target: google_apis, group: system }
     steps:

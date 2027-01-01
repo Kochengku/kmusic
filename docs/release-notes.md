@@ -1,26 +1,19 @@
-Kmusic 1.3.0 menampilkan lagu populer seperti pemutar album, membawa liriknya, dan memperluas Studio.
+Kmusic 1.4.0 membuat video lirik dari lagu apa pun, langsung dari sampul album dan lirik aslinya.
 
 **Yang baru**
 
-- Lagu populer tampil sebagai foto sampul album, bukan video. Sampul aslinya dicari otomatis. Kalau tetap mau menonton, tekan "Lihat videonya".
-- Pemutar kecil di atas menu sekarang hanya setinggi satu baris.
-- Ikon YouTube dihapus dari seluruh halaman Kmusic.
-- Lirik muncul sendiri, juga untuk lagu populer, dan mengikuti lagunya bila panjang rekamannya sama.
-- Studio: bingkai "3D Dikelilingi Album". Fotomu berdiri 3D di tengah, dikelilingi sampul album lagu yang kamu pilih, dua di kiri dan dua di kanan. Sampulnya bisa diganti dengan foto lain.
-- Studio: video MP4 sekarang bersuara untuk file lagumu sendiri dan lagu yang lisensinya mengizinkan.
-
-**Yang diperbaiki**
-
-- Tempat sampul di semua bingkai Studio selalu berisi sampul album lagunya, bukan foto yang kamu unggah.
-- Lagu populer di Studio sekarang dikenali. Gerakannya mengikuti cuplikan resmi lagu itu, bukan irama umum.
+- Studio: bingkai "Video Lirik". Kartu pemutar dengan sampul album lagunya, lirik yang berganti mengikuti lagu, garis waktu yang berjalan, latar sampul yang buram, dan cahaya yang bergerak. Videonya muncul dari gelap dan meredup di akhir.
+- Dua belas tema: Senja, Kaca Bening, Warna Album, Hitam Pekat, Putih Bersih, Neon, Kaset Retro, Merah Muda, Hutan, Laut, Kopi Pagi, dan Panggung Merah. Huruf, warna, efek, gaya lirik, dan nama pembuat bisa diubah.
+- Studio tidak lagi meminta foto dulu. Pilih satu lagu, lalu sampul dan liriknya langsung tampil.
+- Cari lagu apa saja di dalam Studio, termasuk lagu populer.
+- "Dengarkan dengan lagunya": lagu aslinya diputar di bagian yang dipilih dan desainnya bergerak bersamanya.
+- Potongan lagu otomatis dimulai di baris yang dinyanyikan. Panjang video bisa sampai 30 detik.
 
 **Yang perlu diketahui**
 
-- Saat ada iklan atau pertanyaan dari penyedianya, sampul menyingkir sebentar supaya kamu bisa menanggapinya.
-- Suara lagu populer tidak bisa disalin ke video Studio. Pilih file lagunya dari HP lewat "Pilih file suara".
-- Lirik berasal dari LRCLIB, yang diisi penggunanya. Sebagian lagu belum ada, dan sebagian bisa keliru.
-- Lagu populer berhenti saat layar mati. Lagu dari sumber lain tetap berbunyi.
+- Video dari lagu populer tersimpan tanpa suara, karena sumbernya tidak mengizinkan suaranya disalin. Pilih file lagunya dari HP, atau tambahkan lagu resminya di TikTok atau Instagram. Studio menunjukkan mulai dari menit ke berapa.
+- File lagumu sendiri dan lagu yang lisensinya mengizinkan tetap tersimpan dengan suara.
 
 **Memasang**
 
-Unduh `Kmusic-1.3.0.apk`, buka, lalu izinkan pemasangan dari sumber ini jika Android bertanya. Versi sebelumnya langsung diperbarui dan koleksimu tetap ada. Berkas `-debug.apk` hanya untuk pengembang.
+Unduh `Kmusic-1.4.0.apk` di bawah, buka di HP, lalu izinkan pemasangan dari sumber ini. Versi lama langsung diperbarui dan koleksimu tetap ada.
