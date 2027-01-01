@@ -675,7 +675,7 @@ def youtube_live():
     time.sleep(3)
     shot("youtube_trending")
     tap("Kembali")
-    for q in ("dewa 19", "coldplay"):
+    for q in ("dewa 19 kangen", "coldplay"):
         search(q)
         chip("Lagu populer")
         time.sleep(9)
@@ -705,7 +705,7 @@ def song_with_cover(row):
     w, h = size()
     sh(f"input tap {(row[0] + row[2]) // 2} {(row[1] + row[3]) // 2}")
     # YouTube takes this machine for a robot after a moment, and then the cover steps aside. Until then it is there.
-    time.sleep(0.9)
+    time.sleep(1.4)
     shot("youtube_cover")
     sh("input tap 75 144")
     time.sleep(0.6)
