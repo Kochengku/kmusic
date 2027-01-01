@@ -727,6 +727,11 @@ def song_with_cover(row):
         if not find("Mencari lirik"):
             break
         time.sleep(2)
+    for _ in range(4):
+        if find("Ubah"):
+            break
+        sh(f"input swipe {w // 2} {int(h * 0.64)} {w // 2} {int(h * 0.74)} 500")
+        time.sleep(1)
     shot("youtube_lyrics")
     assert find("Ubah"), "no lyrics were found"
     timed = not find("Cocokkan waktu")
@@ -1060,7 +1065,8 @@ def pick_file(name, attempts=3):
 
 
 def local_file():
-    return play_file("ketukan.mp3", "Ketukan Uji")
+    note = play_file("ketukan.mp3", "Ketukan Uji")
+    return note + ("; made louder" if "Louder by" in sh("logcat -d -s Kmusic") else "; not made louder")
 
 
 def local_ogg():
@@ -1221,12 +1227,13 @@ def save_templates(names, head="Bingkai"):
             if n and n[2][3] < h * 0.72:
                 break
             swipe(0.2)
-        for _ in range(6):
+        for i in range(18):  # to the end of the row, then back
             n = find(name)
             if n and n[2][0] > 0 and n[2][2] < w:
                 break
             y = find(head)[2][3] + 90
-            sh(f"input swipe {int(w * 0.75)} {y} {int(w * 0.4)} {y} 300")
+            a, b = (0.7, 0.45) if i < 8 else (0.45, 0.7)
+            sh(f"input swipe {int(w * a)} {y} {int(w * b)} {y} 700")
             time.sleep(0.8)
         tap(name)
         before = saved_files("PNG")
@@ -1275,7 +1282,8 @@ def studio_jpg_and_mp4():
 
 def put_picture(name):
     adb("push", f"e2e-in/{name}", f"/sdcard/Pictures/{name}")
-    sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/{name}")
+    # The picker shows the newest first and has no names, so this one has to be the newest.
+    sh(f"touch /sdcard/Pictures/{name}; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/{name}")
     time.sleep(3)
 
 
