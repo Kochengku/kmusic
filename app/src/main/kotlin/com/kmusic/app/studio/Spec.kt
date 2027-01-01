@@ -45,9 +45,7 @@ enum class Theme(val label: String, val panel: Long, val ink: Long, val shade: L
 }
 
 /** What the user wants to make; each kind has its own frames, so they never mix. */
-enum class Kind(val label: String, val note: String) {
-    LYRIC("Video lirik", "Sampul dan lirik satu lagu"), ALBUMS("Album melayang", "Sampai empat album di fotomu"), PHOTO("Foto dan lagu", "Fotomu dalam bingkai musik"),
-}
+enum class Kind(val label: String) { LYRIC("Video lirik"), ALBUMS("Album melayang"), PHOTO("Foto dan lagu") }
 
 enum class Template(val label: String, val kind: Kind, val font: StudioFont, val accent: Int, val effects: Set<Effect>) {
     LYRIC_VIDEO("Video Lirik", Kind.LYRIC, StudioFont.ROUND, 0xFFFFFFFF.toInt(), setOf(Effect.TILT, Effect.GRADIENT, Effect.PULSE)),

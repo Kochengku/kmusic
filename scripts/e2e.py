@@ -737,10 +737,10 @@ def song_with_cover(row):
     wait("Pakai di Studio"); tap("Pakai di Studio")
     wait("Pratinjau desain Video Lirik", 30)
     tap("Tutup pemutar")
-    wait("Lagu dikenali", 40, exact=False)
     shot("youtube_studio")
+    step("Lagu")
+    wait("Lagu dikenali", 40, exact=False)
     # No photo was chosen: cover and lyrics alone make the video.
-    wait("Pratinjau desain Video Lirik", 20)
     export("Video MP4", 220)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/lyric_video.mp4", timeout=120)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{OUT}/lyric_video.mp4", "-vf", "fps=1,scale=240:-1,tile=8x2", "-frames:v", "1", f"{OUT}/lyric_video.png"])
@@ -1192,7 +1192,7 @@ def studio_themes():
     tab("Studio")
     scroll_to("Pakai yang sedang diputar"); tap("Pakai yang sedang diputar")
     wait("Pratinjau desain Video Lirik", 30)
-    tap("Dengarkan dengan lagunya")
+    scroll_to("Dengarkan dengan lagunya"); tap("Dengarkan dengan lagunya")
     time.sleep(3)
     wait("Hentikan lagu")
     assert session()[0] == 3, "the song does not play along"

@@ -84,6 +84,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.text.KeyboardActions
@@ -413,17 +414,14 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).selectableGroup().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Kind.entries.forEach { kind ->
                 val on = spec.template.kind == kind
-                Column(
+                Box(
                     Modifier.weight(1f).fillMaxHeight().clip(CardShape).background(if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
                         .border(1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CardShape)
                         .selectable(on, role = Role.Tab) {
                             if (!on) vm.edit { it.with(Template.entries.first { t -> t.kind == kind }) }
                             part = if (kind == Kind.LYRIC) Step.SONG else Step.STYLE
-                        }.padding(12.dp),
-                ) {
-                    Text(kind.label, style = MaterialTheme.typography.titleSmall)
-                    Text(kind.note, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                        }.heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center,
+                ) { Text(kind.label, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center) }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -763,10 +761,11 @@ private fun Preview(renderer: StudioRenderer, spec: StudioSpec, moving: Boolean,
         }
     }
     Canvas(
-        Modifier.heightIn(max = 420.dp).aspectRatio(spec.shape.width.toFloat() / spec.shape.height, matchHeightConstraintsFirst = spec.shape == Shape.STORY)
+        Modifier.heightIn(max = 360.dp).aspectRatio(spec.shape.width.toFloat() / spec.shape.height, matchHeightConstraintsFirst = spec.shape == Shape.STORY)
             .clip(CardShape).semantics { contentDescription = "Pratinjau desain ${spec.template.label}" }
-            .pointerInput(Unit) {
-                detectDragGestures { change, by ->
+            .pointerInput(spec.template == Template.LYRIC_VIDEO) {
+                // There is no photo to move in the lyric video, so a swipe scrolls the page.
+                if (vm.state.value.spec.template != Template.LYRIC_VIDEO) detectDragGestures { change, by ->
                     change.consume()
                     vm.edit { it.copy(photoX = (it.photoX + by.x / size.width * 2).coerceIn(-1f, 1f), photoY = (it.photoY + by.y / size.height * 2).coerceIn(-1f, 1f)) }
                 }
