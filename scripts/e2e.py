@@ -694,9 +694,13 @@ def youtube_live():
 
 def open_player():
     """A free spot: beside the close button of the large card, on the title of the bar."""
-    shut, after = wait("Tutup pemutar")[2], wait("Berikutnya")[2]
-    bar = abs(shut[1] - after[1]) < 60
-    sh(f"input tap {shut[0] - (380 if bar else 60)} {(shut[1] + shut[3]) // 2}")
+    for _ in range(4):  # bar and card change places when YouTube refuses, sometimes between looking and tapping
+        shut, after = wait("Tutup pemutar")[2], wait("Berikutnya")[2]
+        bar = abs(shut[1] - after[1]) < 60
+        sh(f"input tap {shut[0] - (380 if bar else 60)} {(shut[1] + shut[3]) // 2}")
+        time.sleep(2)
+        if find("Kecilkan pemutar"):
+            return
     wait("Kecilkan pemutar")
 
 
@@ -1149,13 +1153,14 @@ def studio_themes():
     tab("Studio")
     scroll_to("Pakai yang sedang diputar"); tap("Pakai yang sedang diputar")
     wait("Pratinjau desain Video Lirik", 30)
-    wait("Bergerak mengikuti lagu asli", 40)
     tap("Dengarkan dengan lagunya")
     time.sleep(3)
     wait("Hentikan lagu")
     assert session()[0] == 3, "the song does not play along"
     shot("studio_together")
     tap("Hentikan lagu")
+    scroll_to("Judul lagu")
+    wait("Bergerak mengikuti lagu asli", 40)
     scroll_to("Lirik bagian ini")
     type_lines("Lirik bagian ini", "Malam ini kita menyanyi", "Sampai pagi datang", "Jangan pulang dulu")
     if "mInputShown=true" in sh("dumpsys input_method"):

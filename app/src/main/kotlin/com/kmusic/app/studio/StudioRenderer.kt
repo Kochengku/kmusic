@@ -130,7 +130,7 @@ class StudioRenderer(
             translate(540f, h / 2)
             scale(size, size)
             translate(-540f, -956f)
-            tilted(540f, 956f, 2f * wave(1, 0.25f), -4f + 3.5f * wave(1)) { playerCard() }
+            tilted(540f, 956f, 1.2f * wave(1, 0.25f), -2f + 3f * wave(1)) { playerCard() }
         }
         lights(0.3f) // a little of it falls on the card too
         extras(290f, h - 110f, 500f, if (tall) 90f else 0f)
