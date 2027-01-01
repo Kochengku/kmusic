@@ -9,7 +9,9 @@ import com.kmusic.app.data.toTrack
 import com.kmusic.app.data.toLrc
 import com.kmusic.app.data.timed
 import com.kmusic.app.data.spread
+import com.kmusic.app.data.sharp
 import com.kmusic.app.data.songName
+import com.kmusic.app.data.soundAllowed
 import com.kmusic.app.data.parseLyrics
 import com.kmusic.app.data.formatDuration
 import com.kmusic.app.data.clipLines
@@ -28,6 +30,7 @@ import android.provider.Settings.Global
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -98,6 +101,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
@@ -117,11 +121,15 @@ import com.kmusic.app.studio.StudioSpec
 import com.kmusic.app.studio.Template
 import com.kmusic.app.studio.exportImage
 import com.kmusic.app.studio.exportVideo
-import com.kmusic.app.studio.loadEnvelope
+import com.kmusic.app.studio.envelope
+import com.kmusic.app.studio.loadPart
+import com.kmusic.app.studio.toAac
+import com.kmusic.app.studio.Pcm
 import com.kmusic.app.studio.saveToGallery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -131,6 +139,7 @@ import java.io.File
 /** Where the movement of the design comes from. */
 enum class Beat(val label: String) {
     NONE(""), LISTENING("Menganalisis lagu"), REAL("Bergerak mengikuti lagu asli"), TEMPO("Bergerak mengikuti tempo lagu"),
+    SAMPLE("Lagu dikenali, bergerak mengikuti cuplikan resminya"),
     SOFT("Lagu tidak bisa dianalisis, gerakannya memakai irama umum"),
 }
 
@@ -138,27 +147,63 @@ data class StudioState(
     val spec: StudioSpec = StudioSpec(), val photo: Bitmap? = null, val track: Track? = null, val beat: Beat = Beat.NONE,
     /** The whole song's lyrics, and the ones shown in this clip as the user sees and edits them. */
     val song: List<LyricLine> = emptyList(), val words: String = "",
+    /** Pictures the user chose for the frame with albums around the photo. */
+    val albums: List<Bitmap> = emptyList(),
+    /** A file of the user that gives the song its sound, and whether the video will have sound at all. */
+    val sound: Uri? = null, val voiced: Boolean = false,
     val renderer: StudioRenderer? = null, val opening: Boolean = false, val exporting: Float? = null,
 )
 
 class StudioVm(private val app: App) : ViewModel() {
     val state = MutableStateFlow(StudioState())
     private var cover: Bitmap? = null
+    private var covers = emptyList<Bitmap>()
     private var envelope: FloatArray? = null
+    private var voice: Pcm? = null
     private var listening: Job? = null
     private var export: Job? = null
 
     fun edit(change: (StudioSpec) -> StudioSpec) = state.update { it.copy(spec = change(it.spec)) }
 
     private suspend fun bitmap(data: Any, size: Int): Bitmap? {
-        val request = ImageRequest.Builder(app).data(data).size(size).allowHardware(false).build()
+        val request = ImageRequest.Builder(app).data(data).size(size).allowHardware(false)
+            .diskCachePolicy(if ("ytimg.com" in data.toString()) CachePolicy.DISABLED else CachePolicy.ENABLED).build()
         return (SingletonImageLoader.get(app).execute(request) as? SuccessResult)?.image?.toBitmap()
             ?.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
     }
 
+    private suspend fun artwork(track: Track): Bitmap? {
+        val record = attempt { app.library.release(track) }.getOrNull()?.cover.orEmpty()
+        return listOf(record, sharp(track.artwork), track.artwork).filter { it.isNotEmpty() }.distinct().firstNotNullOfOrNull { bitmap(it, 720) }
+    }
+
+    /** The user's pictures first, then covers; fewer than four are shown more than once. */
+    private suspend fun renderer(photo: Bitmap): StudioRenderer {
+        val all = state.value.albums + covers
+        return withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope, if (all.isEmpty()) all else List(4) { all[it % all.size] }) }
+    }
+
+    /** Until the user picks pictures, the chosen song and the last ones played lend their covers. */
+    fun loadCovers() {
+        viewModelScope.launch {
+            val songs = listOfNotNull(state.value.track) + app.library.dao.recent(20).first() + app.library.dao.liked().first()
+            covers = songs.filter { it.artwork.isNotEmpty() }.distinctBy { it.artwork }.take(4).mapNotNull { artwork(it) }
+            refresh()
+        }
+    }
+
+    fun albums(uris: List<Uri>) {
+        viewModelScope.launch {
+            val found = uris.take(4).mapNotNull { bitmap(it, 720) }
+            if (found.size < uris.size) app.messages.emit("Sebagian foto tidak bisa dibuka")
+            state.update { it.copy(albums = found) }
+            refresh()
+        }
+    }
+
     private suspend fun refresh() {
         val photo = state.value.photo ?: return
-        val renderer = withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope) }
+        val renderer = renderer(photo)
         state.update { it.copy(renderer = renderer) }
     }
 
@@ -176,7 +221,7 @@ class StudioVm(private val app: App) : ViewModel() {
         cover = null
         state.update {
             it.copy(
-                track = track, song = emptyList(), words = "",
+                track = track, song = emptyList(), words = "", sound = null,
                 // Intros are often quiet; half a minute in, the song has usually started.
                 spec = it.spec.copy(
                     title = if (track.source == Source.YOUTUBE) songName(track.title) else track.title, artist = track.artist, durationMs = track.durationMs, bpm = track.bpm,
@@ -185,8 +230,7 @@ class StudioVm(private val app: App) : ViewModel() {
             )
         }
         viewModelScope.launch {
-            // YouTube's pictures may not be kept, so they do not go into a saved design; the photo takes their place.
-            if (track.artwork.isNotEmpty() && track.source != Source.YOUTUBE) bitmap(track.artwork, 480).let { if (state.value.track == track) cover = it }
+            artwork(track).let { if (state.value.track == track) cover = it }
             refresh()
         }
         listen()
@@ -198,13 +242,31 @@ class StudioVm(private val app: App) : ViewModel() {
         val track = state.value.track ?: return
         listening?.cancel()
         envelope = null
-        state.update { it.copy(beat = Beat.LISTENING) }
+        voice = null
+        state.update { it.copy(beat = Beat.LISTENING, voiced = false) }
         listening = viewModelScope.launch {
             val spec = state.value.spec
-            envelope = withTimeoutOrNull(25_000) { attempt { loadEnvelope(app, track, spec.startMs, spec.seconds) }.getOrNull() }
-            state.update { it.copy(beat = if (envelope != null) Beat.REAL else if (track.bpm > 0) Beat.TEMPO else Beat.SOFT) }
+            val file = state.value.sound
+            suspend fun part(from: Track, startMs: Long) = withTimeoutOrNull(25_000) { attempt { loadPart(app, from, startMs, spec.seconds) }.getOrNull() }
+            fun at(url: String) = track.copy(streamUrl = url, lowUrl = "")
+            val real = part(if (file != null) at(file.toString()) else track, spec.startMs)
+            if (file != null && real == null) app.messages.emit("Bagian ini tidak terbaca dari file itu. Pilih file atau bagian lain")
+            envelope = real?.envelope()
+            var beat = if (envelope != null) Beat.REAL else if (track.bpm > 0) Beat.TEMPO else Beat.SOFT
+            if (real == null) attempt { app.library.release(track) }.getOrNull()?.preview?.let { url ->
+                envelope = part(at(url), 5_000)?.envelope()
+                if (envelope != null) beat = Beat.SAMPLE
+            }
+            voice = real.takeIf { file != null || track.soundAllowed }
+            state.update { it.copy(beat = beat, voiced = voice != null) }
             refresh()
         }
+    }
+
+    /** The user's own file of this song, for songs whose source keeps its sound to itself. */
+    fun hear(file: Uri?) {
+        state.update { it.copy(sound = file) }
+        listen()
     }
 
     fun loadLyrics() {
@@ -244,8 +306,8 @@ class StudioVm(private val app: App) : ViewModel() {
             state.update { it.copy(exporting = 0f) }
             val file = File(app.cacheDir, "studio").apply { mkdirs() }.resolve("Kmusic_${System.currentTimeMillis()}.${format.ext}")
             attempt {
-                val renderer = withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope) }
-                if (format == Format.MP4) exportVideo(renderer, now.spec, file) { p -> state.update { it.copy(exporting = p) } }
+                val renderer = renderer(photo)
+                if (format == Format.MP4) exportVideo(renderer, now.spec, withContext(Dispatchers.Default) { voice?.toAac() }, file) { p -> state.update { it.copy(exporting = p) } }
                 else exportImage(renderer, now.spec, now.spec.stillAt(), format, file)
                 done(file)
             }.onFailure {
@@ -287,6 +349,9 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
     LaunchedEffect(sent) { sent?.let { vm.choose(it); app.forStudio.value = null } }
     var moving by remember(calm) { mutableStateOf(!calm && Global.getFloat(context.contentResolver, Global.ANIMATOR_DURATION_SCALE, 1f) > 0f) }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let(vm::open) }
+    val albums = rememberLauncherForActivityResult(PickMultipleVisualMedia(4)) { uris -> if (uris.isNotEmpty()) vm.albums(uris) }
+    val sounds = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::hear) }
+    LaunchedEffect(spec.template, state.track) { if (spec.template == Template.AROUND) vm.loadCovers() }
     val pick = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
 
     Column(Modifier.fillMaxSize().padding(sideInsets()).verticalScroll(rememberScrollState()).padding(screenPadding())) {
@@ -310,6 +375,17 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
             OutlinedButton({ choosing = true }) { Text(if (state.track == null) "Pilih lagu" else "Ganti lagu") }
             if (playing != null && playing.key != state.track?.key) TextButton({ vm.choose(playing) }) { Text("Pakai yang sedang diputar") }
         }
+        if (state.track != null && state.beat != Beat.LISTENING && (!state.voiced || state.sound != null)) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Text(
+                if (state.voiced) "Video memakai suara dari file pilihanmu, mulai dari bagian lagu yang sama."
+                else "Sumber lagu ini tidak mengizinkan suaranya disalin ke video. Kalau kamu punya file lagunya di HP, pilih di sini supaya videonya bersuara.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row {
+                TextButton({ sounds.launch(arrayOf("audio/*", "application/ogg")) }) { Text(if (state.sound == null) "Pilih file suara" else "Ganti file suara") }
+                if (state.sound != null) TextButton({ vm.hear(null) }) { Text("Lepas file suara") }
+            }
+        }
         OutlinedTextField(
             spec.title, { v -> vm.edit { it.copy(title = v.take(80)) } }, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
             label = { Text("Judul lagu") }, singleLine = true,
@@ -324,6 +400,16 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
 
         SectionTitle("Bingkai")
         Chips(Template.entries, spec.template, { it.label }) { t -> vm.edit { it.with(t) } }
+        if (spec.template == Template.AROUND) {
+            FlowRow(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ albums.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }) { Text("Pilih 4 foto album") }
+                if (state.albums.isNotEmpty()) TextButton({ vm.albums(emptyList()) }) { Text("Pakai sampul lagu") }
+            }
+            Text(
+                if (state.albums.isEmpty()) "Sekarang memakai sampul lagu yang baru kamu putar." else "${state.albums.size} foto pilihanmu mengelilingi foto utama.",
+                Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         SectionTitle("Nuansa foto")
         Chips(Look.entries, spec.look, { it.label }) { l -> vm.edit { it.copy(look = l) } }
         SectionTitle("Huruf dan warna")
@@ -484,7 +570,7 @@ private fun ExportSection(state: StudioState, vm: StudioVm) {
     val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.saveTo(uri, format)
     }
-    SectionTitle("Simpan", if (format == Format.MP4) "Video ${state.spec.seconds} detik tanpa suara. Tambahkan lagunya di Instagram atau WhatsApp" else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}")
+    SectionTitle("Simpan", if (format == Format.MP4) if (state.voiced) "Video ${state.spec.seconds} detik dengan suara lagunya" else "Video ${state.spec.seconds} detik tanpa suara" else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}")
     Chips(Format.entries, format, { it.label }) { format = it }
     val progress = state.exporting
     if (progress != null) Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {

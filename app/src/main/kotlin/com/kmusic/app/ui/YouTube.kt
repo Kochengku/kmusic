@@ -1,29 +1,6 @@
 package com.kmusic.app.ui
 
-import androidx.compose.ui.unit.Dp
-import com.kmusic.app.data.coverOnly
 import com.kmusic.app.data.Kind
-import android.annotation.SuppressLint
-import android.content.Intent
-import android.content.res.Configuration
-import android.net.Uri
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
-import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
-import androidx.annotation.Keep
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -31,12 +8,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.SolidColor
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,14 +18,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -73,16 +44,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -154,20 +120,15 @@ fun rememberWatch(): (List<Video>, Video) -> Unit {
     return remember { { list, video -> app.videos.play(list, video) } }
 }
 
-@Composable
-fun YouTubeMark(modifier: Modifier = Modifier, height: Dp = 20.dp) =
-    Image(painterResource(R.drawable.youtube), "Sumber: YouTube", modifier.size(height * 1.4275f, height))
-
 /** The same words everywhere: what is agreed to, before anything is sent to YouTube. */
 @Composable
 fun YouTubeConsent() {
     val app = LocalContext.current.app
     val browser = LocalUriHandler.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        YouTubeMark()
         Text("Lagu populer", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Kmusic memakai YouTube API Services. Video diputar di pemutar resmi YouTube, lengkap dengan iklannya, dan lanjut di jendela kecil saat kamu keluar dari Kmusic. " +
+            "Kmusic memakai YouTube API Services. Lagu diputar oleh pemutar resmi YouTube di balik foto sampul, iklannya tetap tampil, dan lagu lanjut di jendela kecil saat kamu keluar dari Kmusic. " +
                 "Dengan melanjutkan, kamu menyetujui Ketentuan Layanan YouTube serta kebijakan privasi Kmusic dan Google.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -192,7 +153,7 @@ fun Thumbnail(video: Video, modifier: Modifier = Modifier) = AsyncImage(
 fun VideoCard(video: Video, modifier: Modifier = Modifier, large: Boolean = false, rank: Int? = null, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Column(modifier.press(source).clip(CardShape).clickable(source, LocalIndication.current, onClickLabel = "Putar", onClick = onClick).padding(4.dp)) {
-        Thumbnail(video, Modifier.fillMaxWidth().aspectRatio(16f / 9))
+        Thumbnail(video, Modifier.fillMaxWidth().aspectRatio(if (large) 16f / 9 else 1f))
         Row(Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp)) {
             if (rank != null) Text("$rank", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
             Column {
@@ -212,19 +173,18 @@ fun VideoRow(video: Video, current: Boolean = false, playing: Boolean = false, o
             .heightIn(min = 80.dp).padding(horizontal = 20.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Cover-only recordings look like songs, everything else like a video.
-        Thumbnail(video, if (video.coverOnly) Modifier.size(68.dp) else Modifier.size(120.dp, 68.dp))
+        Thumbnail(video, Modifier.size(68.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(video.title, color = if (current) colors.primary else colors.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(video.channel.removeSuffix(" - Topic"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val kind = if (video.playlist) "Playlist" else if (video.durationMs > 0) (if (video.coverOnly) "Lagu " else "Video ") + formatDuration(video.durationMs) else "Langsung"
+            val kind = if (video.playlist) "Playlist" else if (video.durationMs > 0) "Lagu " + formatDuration(video.durationMs) else "Langsung"
             Text(kind, style = MaterialTheme.typography.labelSmall, color = colors.outline)
         }
         if (current) Equalizer(playing, Modifier.padding(start = 12.dp))
     }
 }
 
-/** Shows a feed inside any list, under its own YouTube logo. */
+/** Shows a feed inside any list, under its own title. */
 fun LazyListScope.videos(feed: Feed, source: VideoFeed, query: String? = null, limit: Int = Int.MAX_VALUE) {
     items(feed.videos.take(limit), { "yt" + it.id }) { v ->
         val watch = rememberWatch()
@@ -277,7 +237,7 @@ fun YouTubeScreen(onBack: () -> Unit) {
     val ready = prefs.youtubeAgreed && prefs.hasYouTubeKey()
     LaunchedEffect(topic, ready) { if (ready) vm.feed.load(topic.ask) }
     LazyColumn(Modifier.fillMaxSize().padding(sideInsets()), contentPadding = screenPadding()) {
-        item(key = "head") { ScreenTitle("Lagu populer", onBack) { YouTubeMark(Modifier.padding(end = 12.dp)) } }
+        item(key = "head") { ScreenTitle("Lagu populer", onBack) }
         if (!prefs.youtubeAgreed) item { YouTubeConsent() }
         else if (!prefs.hasYouTubeKey()) item { YouTubeKeyHint() }
         else {

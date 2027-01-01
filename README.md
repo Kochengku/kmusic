@@ -6,12 +6,12 @@ Pemutar musik gratis untuk Android 8 ke atas: lagu populer dari YouTube dan musi
 
 ## Fitur
 
-- Trending Indonesia, hits dunia, dan tangga lagu Korea dari YouTube, diputar langsung di aplikasi, tetap berjalan saat pindah halaman, dan lanjut di jendela kecil saat kamu keluar.
+- Trending Indonesia, hits dunia, dan tangga lagu Korea dari YouTube, diputar langsung di aplikasi di balik foto sampul album, tetap berjalan saat pindah halaman, dan lanjut di jendela kecil saat kamu keluar.
 - Satu pencarian untuk semua sumber, dengan filter per sumber. Sumber yang mati tidak menghalangi yang lain.
 - Lagu dari sumber selain YouTube tetap berjalan saat aplikasi ditutup dan layar mati, dengan kontrol di notifikasi dan layar kunci.
 - Dynamic Island: pil kecil di atas aplikasi lain, bisa diperbesar. Mati secara bawaan dan hanya muncul jika kamu memberi izin.
-- Studio: gabungkan foto dan lagu dalam sepuluh bingkai, tampilkan lirik bagian yang dipilih, lalu simpan sebagai PNG, JPG, atau video MP4 yang bergerak mengikuti lagunya.
-- Lirik yang kamu tempel sendiri, dengan waktu dari format LRC atau dari ketukanmu sambil mendengarkan. Tersimpan hanya di HP.
+- Studio: gabungkan foto dan lagu dalam sebelas bingkai, termasuk fotomu dalam 3D yang dikelilingi empat foto album, tampilkan lirik bagian yang dipilih, lalu simpan sebagai PNG, JPG, atau video MP4 yang bergerak mengikuti lagunya.
+- Lirik otomatis dari koleksi terbuka LRCLIB, mengikuti lagu bila panjang rekamannya sama. Bisa diganti dengan lirik tempelan sendiri.
 - Playlist, lagu disukai, riwayat, antrean, acak, ulangi, dan file musik dari HP.
 - Tema terang, gelap, dan ikut sistem. Ada mode hemat baterai dan kurangi animasi.
 
@@ -30,10 +30,11 @@ Pemutar musik gratis untuk Android 8 ke atas: lagu populer dari YouTube dan musi
 Yang sengaja tidak bisa dilakukan:
 
 - **YouTube berhenti saat layar mati.** Aturan YouTube melarang pemutaran yang tidak terlihat. Saat keluar dari aplikasi, videonya pindah ke jendela kecil Android.
-- **Tanda YouTube tetap ada.** Aturannya meminta ikon di dekat isinya dan persetujuan di halaman pertama.
+- **Iklan YouTube tetap terlihat.** Foto sampul menyingkir saat lagu tidak berjalan, misalnya ketika ada iklan atau pertanyaan dari YouTube. Catatan untuk yang membangun sendiri: menutup pemutar dengan sampul dan menghapus ikonnya tidak sesuai aturan YouTube API, jadi kuncinya bisa dicabut.
+- **Suara lagu YouTube tidak masuk ke video Studio.** Pilih file lagunya dari HP supaya videonya bersuara.
 - **Lagu label besar hanya lewat YouTube.** Sumber musik bebas memang tidak memilikinya.
 - **Internet Archive hanya menampilkan netlabel berlisensi.** Bagian unggahan umumnya berisi banyak lagu tanpa izin.
-- **Video dari Studio tidak bersuara.** Banyak lisensi melarang lagu dipasang ke video.
+- **Lagu berlisensi tanpa turunan (ND) dan unggahan Audius tidak disalin ke video Studio.** Lisensinya tidak mengizinkan.
 
 ### Kunci milik pembuat APK
 
@@ -86,7 +87,7 @@ Tag `v*` membuat rilis baru, tetapi hanya setelah semua uji emulator lulus.
 
 ## Privasi
 
-Kmusic tidak punya server. Semua data tersimpan di HP. Sumber musik melihat alamat IP dan kata yang kamu cari, sama seperti saat membuka situsnya.
+Kmusic tidak punya server. Semua data tersimpan di HP. Sumber musik melihat alamat IP dan kata yang kamu cari, sama seperti saat membuka situsnya. Judul lagu daring juga dikirim ke LRCLIB untuk lirik dan, untuk lagu populer, ke Deezer untuk sampul dan cuplikan 30 detik.
 
 ## Lisensi pihak ketiga
 

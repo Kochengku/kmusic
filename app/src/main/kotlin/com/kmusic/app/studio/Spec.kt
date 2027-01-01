@@ -24,6 +24,7 @@ enum class StudioFont(val label: String, val res: Int, val variable: Boolean = f
 }
 
 enum class Template(val label: String, val font: StudioFont, val accent: Int, val effects: Set<Effect>) {
+    AROUND("3D Dikelilingi Album", StudioFont.JAKARTA, 0xFFF2B84B.toInt(), setOf(Effect.TILT, Effect.PARALLAX, Effect.PULSE)),
     PLAYER("Spotify Inspired", StudioFont.JAKARTA, 0xFF5BD68A.toInt(), setOf(Effect.GRADIENT, Effect.PULSE)),
     DARK_GLASS("Dark Glass", StudioFont.JAKARTA, 0xFFF2B84B.toInt(), setOf(Effect.WAVEFORM, Effect.PARALLAX, Effect.PULSE)),
     NEON("Neon Music", StudioFont.RIGHTEOUS, 0xFF38E1D6.toInt(), setOf(Effect.GLOW, Effect.PULSE, Effect.EQUALIZER, Effect.PARTICLES)),

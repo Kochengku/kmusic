@@ -25,6 +25,9 @@ fun Video.toTrack() = Track(
     durationMs = durationMs, license = if (coverOnly) COVER_ONLY else "Video", pageUrl = "https://www.youtube.com/watch?v=$id",
 )
 
+/** The same picture in 1280 x 720. Not every video has it, so the small one stays below or takes over. */
+fun sharp(artwork: String) = artwork.replace("/mqdefault", "/maxresdefault")
+
 fun Track.toVideo() = Video(key.substringAfter(':'), title, if (license == COVER_ONLY) artist + TOPIC else artist, artwork, durationMs)
 
 private val extras = Regex("""\s*[(\[][^)\]]*\b(official|video|audio|visuali[sz]er|lyrics?|lirik|mv|m/v|live|hd|4k|remaster(ed)?|clip|karaoke)\b[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
@@ -92,7 +95,7 @@ class YouTube(private val http: Http, private val key: suspend () -> String) {
     suspend fun byId(ids: List<String>): List<Video> = youtubeVideos(get("videos?part=snippet,contentDetails,status&id=${enc(ids.joinToString(","))}"))
 }
 
-private fun JSONObject.str(name: String) = if (isNull(name)) "" else optString(name)
+internal fun JSONObject.str(name: String) = if (isNull(name)) "" else optString(name)
 
 private fun unescape(s: String) = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 

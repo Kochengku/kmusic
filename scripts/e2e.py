@@ -226,6 +226,10 @@ def lyrics_by_tapping():
     for _ in range(6):
         if find("Tambah lirik"):
             break
+        if find("Ubah"):
+            shot("lyrics")
+            sh("input keyevent KEYCODE_BACK")
+            return "this song already has lyrics from the open collection"
         sh(f"input swipe {w // 2} {int(h * 0.86)} {w // 2} {int(h * 0.55)} 400")
         time.sleep(1)
     tap("Tambah lirik")
@@ -635,6 +639,7 @@ def area_shades():
     w, h = int.from_bytes(raw[0:4], "little"), int.from_bytes(raw[4:8], "little")
     head = len(raw) - w * h * 4
     top = find("Kecilkan pemutar")[2][3] + 20
+    top += w // 6  # the video stands in the middle of the square of the cover
     return len({raw[head + (y * w + x) * 4 + 1] for y in range(top, top + w * 9 // 16 - 40, 6) for x in range(20, w - 20, 6)})
 
 
@@ -663,7 +668,10 @@ def youtube_live():
     time.sleep(3)
     shot("youtube_home")
     scroll_to("Jelajahi lagu populer"); tap("Jelajahi lagu populer")
-    wait("Video ", 30, exact=False)
+    for _ in range(15):
+        if any(re.fullmatch(r"Lagu \d+:\d\d", t) for t, *_ in nodes()):
+            break
+        time.sleep(2)
     time.sleep(3)
     shot("youtube_trending")
     tap("Kembali")
@@ -672,13 +680,53 @@ def youtube_live():
         chip("Lagu populer")
         time.sleep(9)
         shot("youtube_" + q.split()[0])
-        rows = [t for t, *_ in nodes() if re.fullmatch(r"(Lagu|Video) \d+:\d\d", t)]
-        assert any(r.startswith("Lagu") for r in rows), f"no cover-only songs: {rows}"
-        named = [t for t, *_ in nodes() if "youtube" in t.lower()]
+        rows = [n for n in nodes() if re.fullmatch(r"Lagu \d+:\d\d", n[0])]
+        assert rows, "no songs found"
+        named = [t or d for t, d, *_ in nodes() if "youtube" in (t + d).lower()]
         assert not named, f"the name still shows: {named}"
         notes.append(f"{q}: {len(rows)} on screen")
+        if not notes[1:]:
+            notes.append(song_with_cover(rows[0][2]))
+            search(q)
         chip("Semua")
     return "; ".join(notes)
+
+
+def song_with_cover(row):
+    """The page of a song: cover, lyrics, small bar, and its rhythm in Studio. YouTube may refuse this machine, so the sound is not checked."""
+    w, h = size()
+    sh(f"input tap {(row[0] + row[2]) // 2} {(row[1] + row[3]) // 2}")
+    wait("Kecilkan pemutar")
+    time.sleep(3)
+    shot("youtube_cover")
+    for _ in range(8):
+        if find("Lirik"):
+            break
+        sh(f"input swipe {w // 2} {int(h * 0.9)} {w // 2} {int(h * 0.62)} 400")
+        time.sleep(1)
+    sh(f"input swipe {w // 2} {int(h * 0.9)} {w // 2} {int(h * 0.62)} 400")
+    for _ in range(20):
+        if not find("Mencari lirik"):
+            break
+        time.sleep(2)
+    shot("youtube_lyrics")
+    assert find("Ubah"), "no lyrics were found"
+    timed = not find("Cocokkan waktu")
+    tap("Kecilkan pemutar")
+    time.sleep(1)
+    shot("youtube_bar")
+    for _ in range(4):
+        x, y = find("Tutup pemutar")[2][0], find("Tutup pemutar")[2]
+        sh(f"input tap {x - 350} {(y[1] + y[3]) // 2}")
+        wait("Kecilkan pemutar")
+        if find("Pakai di Studio"):
+            break
+        tap("Kecilkan pemutar")
+    tap("Pakai di Studio")
+    wait("Lagu dikenali", 40, exact=False)
+    shot("youtube_studio")
+    tap("Tutup pemutar")
+    return f"lyrics found, {'timed' if timed else 'without times'}; Studio knows the song"
 
 
 def youtube_foreground_only():
@@ -693,7 +741,7 @@ def youtube_foreground_only():
     assert session()[0] != 3, "our own player kept going under the video"
     w, _ = size()
     box = find("Buka di sumbernya")[2]
-    middle = find("Kecilkan pemutar")[2][3] + w * 9 // 32
+    middle = find("Kecilkan pemutar")[2][3] + int(w * 0.46)
     sh(f"input tap {w // 2} {middle}")
     time.sleep(10)
     shot("youtube_playing")
@@ -714,8 +762,8 @@ def youtube_foreground_only():
     time.sleep(2)
     shot("youtube_small")
     assert before == loads() == 1, f"the player was loaded again: {before}, {loads()}"
-    x, y = find("Tutup pemutar")[2][0], find("Tutup pemutar")[2][3]
-    sh(f"input tap {x - 60} {y + 60}")
+    x, y = find("Tutup pemutar")[2][0], find("Tutup pemutar")[2]
+    sh(f"input tap {x - 350} {(y[1] + y[3]) // 2}")
     wait("Kecilkan pemutar")
     sh("input keyevent KEYCODE_HOME")
     time.sleep(3)
@@ -1060,7 +1108,7 @@ def studio_lyrics():
 
 
 def templates_1():
-    return save_templates(["Spotify Inspired", "Dark Glass", "Neon Music", "Liquid Glass", "Piringan Hitam"])
+    return save_templates(["3D Dikelilingi Album", "Spotify Inspired", "Dark Glass", "Neon Music", "Liquid Glass", "Piringan Hitam"])
 
 
 def templates_2():
@@ -1121,8 +1169,45 @@ def studio_jpg_and_mp4():
         capture_output=True, text=True).stdout)["streams"][0]
     assert info["codec_name"] == "h264" and info["width"] == 720 and int(info["nb_read_frames"]) >= 230, info
     assert 7.5 < float(info["duration"]) < 8.5, info
+    heard = subprocess.run(["ffmpeg", "-i", f"{OUT}/video.mp4", "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
+    loud = re.search(r"max_volume: (-?[\d.]+) dB", heard)
+    assert "Audio: aac" in heard and loud and float(loud.group(1)) > -20, f"the song is not in the video: {heard[-600:]}"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{OUT}/video.mp4", "-vf", "fps=1,scale=240:-1,tile=8x1", "-frames:v", "1", f"{OUT}/video_frames.png"])
-    return f"{info['width']}x{info['height']}, {info['nb_read_frames']} frames, {float(info['duration']):.2f} s, made in {took:.0f} s"
+    return f"{info['width']}x{info['height']}, {info['nb_read_frames']} frames, {float(info['duration']):.2f} s, sound up to {loud.group(1)} dB, made in {took:.0f} s"
+
+
+def studio_albums():
+    for i in range(1, 5):
+        adb("push", f"e2e-in/album{i}.jpg", f"/sdcard/Pictures/album{i}.jpg")
+        sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/album{i}.jpg")
+    time.sleep(3)
+    for _ in range(12):
+        if find("Bingkai"):
+            break
+        swipe(-0.3)
+    scroll_to("3D Dikelilingi Album"); tap("3D Dikelilingi Album")
+    scroll_to("Pilih 4 foto album"); tap("Pilih 4 foto album")
+    time.sleep(4)
+    thumbs = [n for n in nodes() if re.search(r"photo taken|media item|image/|\.jpg", n[1] + n[0], re.I)][:4]
+    assert thumbs, f"picker shows {[t or d for t, d, *_ in nodes()][:30]}"
+    for n in thumbs:
+        b = n[2]
+        sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
+        time.sleep(1)
+    shot("albums_picker")
+    done = next(n for n in (find(x, exact=False) for x in ("Add", "Done", "Select")) if n)
+    b = done[2]
+    sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
+    wait("foto pilihanmu", 15, exact=False)
+    for _ in range(12):
+        if find("Pratinjau desain", exact=False):
+            break
+        swipe(-0.3)
+    time.sleep(1)
+    shot("albums")
+    export("PNG")
+    adb("pull", sorted(saved_files("PNG"))[-1], f"{OUT}/albums.png", timeout=120)
+    return f"{len(thumbs)} pictures chosen"
 
 
 def studio_share():
@@ -1143,7 +1228,7 @@ GROUPS = {
                slow_network, offline, comes_back_online],
     "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
-    "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_share],
+    "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share],
     "studio-1": [local_file, studio_open, templates_1],
     "studio-2": [local_file, studio_open, templates_2],
 }

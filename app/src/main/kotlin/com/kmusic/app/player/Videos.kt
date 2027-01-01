@@ -8,9 +8,11 @@ import androidx.media3.common.Player
 import com.kmusic.app.data.Track
 import com.kmusic.app.data.Video
 import com.kmusic.app.data.toTrack
+import kotlin.math.abs
 
 private const val ENDED = 0
 private const val PLAYING = 1
+private const val PAUSED = 2
 private const val BUFFERING = 3
 
 /**
@@ -30,7 +32,12 @@ class Videos(private val say: (String) -> Unit, private val record: (Track) -> U
     var error by mutableIntStateOf(0); private set
     var positionMs by mutableIntStateOf(0); private set
     private var heardAt = 0L
-    var durationMs by mutableIntStateOf(0)
+    private var movedAt = 0L
+    /** The song does not move on: an advertisement, a question or a fault, and those need the player itself. */
+    private var stuck by mutableStateOf(false)
+    /** The user's wish to see the video. */
+    var bare by mutableStateOf(false)
+    var durationMs by mutableIntStateOf(0); private set
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF); private set
     private var skipped = 0
     private var noted = -1
@@ -38,10 +45,24 @@ class Videos(private val say: (String) -> Unit, private val record: (Track) -> U
     /** The player reports twice a second; between two reports the clock fills in. */
     val position get() = positionMs + if (state == PLAYING) ((System.nanoTime() - heardAt) / 1_000_000).coerceIn(0, 1000) else 0
 
+    /** Whether the cover lies over the player. */
+    val covered get() = !bare && !stuck && error == 0
+
+    /** The player's own report, twice a second. */
+    fun report(ms: Int, length: Int, clock: Long = System.nanoTime() / 1_000_000) {
+        if (movedAt == 0L || ms != positionMs || state == PAUSED && ms > 0) movedAt = clock
+        val known = now?.durationMs ?: 0
+        // While an advertisement runs the length may be that of the advertisement.
+        stuck = clock - movedAt > 5_000 || state == PLAYING && known > 0 && length > 0 && abs(length - known) > 5_000
+        at(ms)
+        durationMs = length
+    }
+
     fun at(ms: Int) { positionMs = ms; heardAt = System.nanoTime() }
 
     val now: Video? get() = queue.getOrNull(index)
     val playing get() = state == PLAYING || state == BUFFERING
+    val loading get() = error == 0 && !stuck && (state == -1 || state == BUFFERING)
     val hasNext get() = index < queue.lastIndex || repeat != Player.REPEAT_MODE_OFF
 
     fun play(list: List<Video>, video: Video) {
@@ -58,6 +79,8 @@ class Videos(private val say: (String) -> Unit, private val record: (Track) -> U
         error = 0
         state = -1
         at(0)
+        movedAt = 0
+        stuck = false
         durationMs = 0
         turn++
     }

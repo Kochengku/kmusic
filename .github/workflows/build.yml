@@ -90,6 +90,7 @@ jobs:
           ffmpeg -v error -f lavfi -i "aevalsrc='0.8*sin(2*PI*90*t)*exp(-9*mod(t,0.5))':d=60" -metadata title="Ketukan Uji" -metadata artist="Kmusic" e2e-in/ketukan.mp3
           ffmpeg -v error -i e2e-in/ketukan.mp3 -ac 2 -c:a libvorbis -metadata title="Nada Ogg" e2e-in/nada.ogg
           curl -fsSL -A "Kmusic-CI/1.0" https://upload.wikimedia.org/wikipedia/commons/9/97/The_Earth_seen_from_Apollo_17.jpg | ffmpeg -v error -i - -vf scale=1600:-1 e2e-in/foto.jpg
+          for i in 1 2 3 4; do ffmpeg -v error -f lavfi -i "gradients=s=800x800:n=3:seed=$i:x0=0:y0=0:x1=800:y1=800" -frames:v 1 -vf "drawbox=x=160*$i-60:y=120:w=90:h=560:color=white@0.8:t=fill" e2e-in/album$i.jpg; done
       - name: What the sources answer to this machine
         if: matrix.group == 'faults'
         run: |

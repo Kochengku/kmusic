@@ -244,7 +244,7 @@ fun HomeScreen() {
             }
             state.charts["ID"]?.let { item(key = "chart") { Chart(it) } }
             if (recent.isNotEmpty()) item(key = "recent") {
-                SectionTitle("Baru diputar") { if (recent.any { it.source == Source.YOUTUBE }) YouTubeMark(Modifier.padding(end = 12.dp)) }
+                SectionTitle("Baru diputar")
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     recent.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -272,7 +272,7 @@ fun HomeScreen() {
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    YouTubeMark()
+                    Glyph(R.drawable.ic_album, null, tint = MaterialTheme.colorScheme.primary, size = 28.dp)
                     Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                         Text("Jelajahi lagu populer", style = MaterialTheme.typography.titleMedium)
                         Text("Trending, dangdut, K-pop, dan playlist", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -314,7 +314,7 @@ private val CardPage = object : PageSize {
 private fun Chart(list: List<Video>) {
     val watch = rememberWatch()
     val pager = rememberPagerState { minOf(list.size, 10) }
-    SectionTitle("Trending Indonesia", "Yang paling ramai hari ini") { YouTubeMark(Modifier.padding(end = 12.dp)) }
+    SectionTitle("Trending Indonesia", "Yang paling ramai hari ini")
     HorizontalPager(pager, contentPadding = PaddingValues(start = 16.dp, end = 48.dp), pageSize = CardPage, pageSpacing = 4.dp, key = { list[it].id }) { page ->
         val video = list[page]
         VideoCard(
@@ -332,9 +332,9 @@ private fun LazyListScope.clips(title: String, list: List<Video>?) {
     if (list == null) return
     item(key = title) {
         val watch = rememberWatch()
-        SectionTitle(title) { YouTubeMark(Modifier.padding(end = 12.dp)) }
+        SectionTitle(title)
         LazyRow(contentPadding = Edge, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(list, { _, v -> v.id }) { i, v -> VideoCard(v, Modifier.rise(i).width(232.dp)) { watch(list, v) } }
+            itemsIndexed(list, { _, v -> v.id }) { i, v -> VideoCard(v, Modifier.rise(i).width(160.dp)) { watch(list, v) } }
         }
     }
 }

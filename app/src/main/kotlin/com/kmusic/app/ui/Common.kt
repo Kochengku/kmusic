@@ -243,14 +243,10 @@ fun TrackRow(
                 track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (current) colors.primary else colors.onSurface,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Its rules ask for this mark wherever its songs stand between those of others.
-                if (track.source == Source.YOUTUBE) YouTubeMark(Modifier.padding(end = 6.dp), 14.dp)
-                Text(
-                    if (showSource && track.source != Source.YOUTUBE) "${track.artist} · ${track.source.label}" else track.artist,
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                if (showSource && track.source != Source.YOUTUBE) "${track.artist} · ${track.source.label}" else track.artist,
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
         Spacer(Modifier.width(8.dp))
         if (current) Equalizer(LocalIsPlaying.current)

@@ -1,5 +1,6 @@
 package com.kmusic.app.data
 
+import org.json.JSONObject
 import java.util.Locale
 
 /** One sung line. [at] counts milliseconds; -1 when nobody has timed the song yet. */
@@ -35,3 +36,13 @@ fun clipLines(song: List<LyricLine>, startMs: Long, lengthMs: Long): List<LyricL
 
 /** Without times every line gets an equal share. */
 fun spread(lines: List<String>, lengthMs: Long) = lines.mapIndexed { i, l -> LyricLine(i * lengthMs / lines.size, l) }
+
+/** Times are used only when the recording is as long as ours; a music video with a longer intro gets the plain words. */
+fun pickLyrics(found: List<JSONObject>, track: Track): String {
+    fun JSONObject.off() = track.off(optDouble("duration", 0.0))
+    val good = found.filter { track.isSong(it.str("trackName"), it.str("artistName")) }.sortedBy { it.off() }
+    good.firstOrNull { it.off() <= 3 && it.str("syncedLyrics").isNotBlank() }?.let { return it.str("syncedLyrics") }
+    return good.firstNotNullOfOrNull { f ->
+        f.str("plainLyrics").ifBlank { parseLyrics(f.str("syncedLyrics")).joinToString("\n") { it.text } }.trim().ifEmpty { null }
+    }.orEmpty()
+}

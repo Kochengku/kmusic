@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
 
     /** Leaving during a video shrinks Kmusic into Android's small window: YouTube may only play where people can see it. */
     private val floats by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
-    private fun floating() = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+    private fun floating() = PictureInPictureParams.Builder().setAspectRatio(Rational(1, 1))
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
@@ -211,10 +211,10 @@ private fun Shell(link: PlayerLink, prefs: Prefs, open: Boolean, setOpen: (Boole
     var dock by remember { mutableIntStateOf(0) }
     val videos = app.videos
     val video = videos.now
-    // Nothing may cover YouTube's player, so the dock leaves while its page is open.
+    // The dock leaves while the page of the player is open.
     val watching = video != null && (videos.open || videos.floating)
     val dockHeight = with(LocalDensity.current) { dock.toDp() }
-    val dockSpace = if (watching) 0.dp else if (video != null) dockHeight + MiniVideoSpace else dockHeight
+    val dockSpace = if (watching) 0.dp else if (video != null) dockHeight + miniVideoSpace(videos.covered) else dockHeight
     LaunchedEffect(video != null) { if (video != null) setOpen(false) }
 
     CompositionLocalProvider(

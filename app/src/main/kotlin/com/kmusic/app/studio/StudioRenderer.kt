@@ -45,6 +45,8 @@ import kotlin.random.Random
  */
 class StudioRenderer(
     private val context: Context, private val photo: Bitmap, private val cover: Bitmap?, private val envelope: FloatArray?,
+    /** Four pictures for the frame that stands between albums; without them the cover or the photo itself. */
+    private val albums: List<Bitmap>,
 ) {
     private val soft = blurred(photo)
     private val tint = dominantColor(photo)
@@ -88,6 +90,7 @@ class StudioRenderer(
             scale(width / 1080f, width / 1080f)
             clipRect(0f, 0f, 1080f, h)
             when (spec.template) {
+                Template.AROUND -> around()
                 Template.PLAYER -> player()
                 Template.DARK_GLASS -> darkGlass()
                 Template.NEON -> neon()
@@ -253,14 +256,51 @@ class StudioRenderer(
         val angle = if (has(Effect.TILT)) -22f + 16f * wave(1) else -18f
         tilted(cx, cy, 6f, angle) {
             glowFrame(rect, 10f)
-            // The sleeve is a stack of thin layers behind the cover.
-            for (i in 14 downTo 1) {
-                fill.reset(ColorUtils.blendARGB(0xFF2C2C30.toInt(), 0xFF6A6A70.toInt(), i / 14f))
-                drawRoundRect(RectF(rect).apply { offset(i * 2.2f, i * 0.5f) }, 10f, 10f, fill)
-            }
+            sleeve(rect, 10f, 14, 2.2f)
             photo(rect, 8f)
             sheen(rect, 8f)
             reflection(rect, 8f)
+        }
+        val y = (if (tall) 1440f else 860f) + shift
+        label(s.title, 540f, y, 940f, if (tall) 76f else 56f, Color.WHITE, bold = true, center = true)
+        label(s.artist, 540f, y + if (tall) 68f else 52f, 900f, if (tall) 42f else 32f, s.accent, center = true)
+        extras(290f, y + (if (tall) 210f else 130f), 500f, if (tall) 90f else 50f)
+    }
+
+    /** The photo stands in front as a solid sleeve; four albums float around it, turned towards it. */
+    private fun Canvas.around() {
+        full(soft, 1.2f)
+        drawColor(Color.argb(128, 12, 12, 14))
+        drift()
+        particles()
+        val cy = if (tall) 790f else 410f
+        val size = (if (tall) 384f else 300f) * (1f + 0.03f * pulse)
+        for (i in 0..3) {
+            val side = if (i % 2 == 0) -1f else 1f
+            val row = if (i < 2) -1f else 1f
+            val x = 540f + side * if (tall) 326f else 352f
+            val y = cy + row * (if (tall) 226f else 162f) + 14f * wave(1, i * 0.25f)
+            val r = RectF(x - size / 2, y - size / 2, x + size / 2, y + size / 2)
+            withSave {
+                rotate(side * row * 4f, x, y)
+                tilted(x, y, -row * 5f, -side * 30f) {
+                    shadow(r, 18f)
+                    sleeve(r, 18f, 8, side * 2.2f)
+                    image(albums.getOrNull(i) ?: cover ?: photo, r, 18f)
+                    edge(r, 18f)
+                }
+            }
+        }
+        val rect = if (tall) RectF(264f, 380f, 816f, 1200f) else RectF(330f, 110f, 750f, 710f)
+        val angle = if (has(Effect.TILT)) 14f * wave(1) else -14f
+        tilted(540f, rect.centerY(), 4f * wave(1, 0.25f), angle) {
+            glowFrame(rect, 28f)
+            shadow(rect, 28f)
+            sleeve(rect, 28f, 16, -angle * 0.16f)
+            photo(rect, 28f)
+            sheen(rect, 28f)
+            edge(rect, 28f)
+            reflection(rect, 28f)
         }
         val y = (if (tall) 1440f else 860f) + shift
         label(s.title, 540f, y, 940f, if (tall) 76f else 56f, Color.WHITE, bold = true, center = true)
@@ -499,8 +539,8 @@ class StudioRenderer(
     }
 
     private fun Canvas.tilted(cx: Float, cy: Float, rx: Float = 4f * wave(1, 0.25f), ry: Float = 9f * wave(1), block: Canvas.() -> Unit) {
-        // The album template is always turned; the others only with the effect on.
-        if (!has(Effect.TILT) && s.template != Template.ALBUM_3D) return block()
+        // The album templates are always turned; the others only with the effect on.
+        if (!has(Effect.TILT) && s.template != Template.ALBUM_3D && s.template != Template.AROUND) return block()
         camera.save()
         camera.setLocation(0f, 0f, -26f)
         camera.rotateX(rx)
@@ -549,7 +589,7 @@ class StudioRenderer(
         fill.reset(Color.BLACK)
         warp.setScale(k, k)
         warp.postTranslate(x, y)
-        if (b !== cover) fill.colorFilter = filters[s.look]
+        if (b === photo || b === soft) fill.colorFilter = filters[s.look]
         fill.shader = shaders.getOrPut(b) { BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }.apply { setLocalMatrix(warp) }
     }
 
@@ -590,6 +630,14 @@ class StudioRenderer(
         line.reset(Color.WHITE, 2f)
         line.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.argb(110, 255, 255, 255), Color.argb(24, 255, 255, 255), Shader.TileMode.CLAMP)
         drawRoundRect(r, radius, radius, line)
+    }
+
+    /** A stack of thin layers behind a cover; [step] is how far each one sticks out sideways. */
+    private fun Canvas.sleeve(r: RectF, radius: Float, layers: Int, step: Float) {
+        for (i in layers downTo 1) {
+            fill.reset(ColorUtils.blendARGB(0xFF2C2C30.toInt(), 0xFF6A6A70.toInt(), i.toFloat() / layers))
+            drawRoundRect(RectF(r).apply { offset(i * step, i * 0.5f) }, radius, radius, fill)
+        }
     }
 
     /** Light crossing the sleeve as it turns. */

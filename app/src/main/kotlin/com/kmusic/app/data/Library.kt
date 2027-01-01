@@ -42,9 +42,19 @@ class Library(private val context: Context, val http: Http, val dao: MusicDao, p
 
     private fun lyricsFile(track: Track) = File(context.filesDir, "lyrics").resolve(UUID.nameUUIDFromBytes(track.key.toByteArray()).toString())
 
-    /** The user's own text comes first, then what the artist published. */
+    /** The user's own text comes first, then what the artist published, then the open collection of LRCLIB. */
     suspend fun lyrics(track: Track): String = withContext(Dispatchers.IO) { lyricsFile(track).takeIf { it.exists() }?.readText() }
-        ?: if (track.source == Source.JAMENDO) jamendo.lyrics(track.key.substringAfter(':')) else ""
+        ?: (if (track.source == Source.JAMENDO) jamendo.lyrics(track.key.substringAfter(':')) else "").ifEmpty { shared(track) }
+
+    /** Songs from the phone are left out: their names stay on the phone. */
+    private suspend fun shared(track: Track): String = if (track.source == Source.LOCAL) "" else songAsks(track).firstNotNullOfOrNull { ask ->
+        pickLyrics(http.json("https://lrclib.net/api/search?q=${enc(ask)}").optJSONArray("items").objects(), track).ifEmpty { null }
+    }.orEmpty()
+
+    /** Popular songs arrive as videos; this finds the record behind one. */
+    suspend fun release(track: Track): Release? = if (track.source != Source.YOUTUBE) null else songAsks(track).firstNotNullOfOrNull { ask ->
+        pickRelease(http.json("https://api.deezer.com/search?limit=15&q=${enc(ask)}").optJSONArray("data").objects(), track)
+    }
 
     suspend fun saveLyrics(track: Track, text: String): Unit = withContext(Dispatchers.IO) {
         lyricsFile(track).run { if (text.isBlank()) delete() else { parentFile?.mkdirs(); writeText(text.take(20_000)) } }

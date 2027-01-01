@@ -180,7 +180,7 @@ fun SearchScreen() {
             }
             if (only && pasted == null) {
                 item(key = "yt-head") {
-                    SectionTitle("Lagu populer") { YouTubeMark(Modifier.padding(end = 12.dp)) }
+                    SectionTitle("Lagu populer")
                     if (prefs?.youtubeAgreed == false) YouTubeConsent()
                     else if (!ready) YouTubeKeyHint()
                     else if (state.query.isNotEmpty()) Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -194,7 +194,7 @@ fun SearchScreen() {
             }
             if (filter == null && youtube && state.query.isNotEmpty() && pasted == null) {
                 item(key = "yt-head") {
-                    SectionTitle("Lagu populer") { YouTubeMark(Modifier.padding(end = 12.dp)) }
+                    SectionTitle("Lagu populer")
                     if (feed.ask == null) TextButton({ filter = Source.YOUTUBE }, Modifier.padding(horizontal = 8.dp)) { Text("Cari \"${state.query}\" di lagu populer") }
                 }
                 videos(feed, vm.videos, state.query, limit = 5)

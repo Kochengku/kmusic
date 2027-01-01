@@ -22,6 +22,7 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.sqrt
 
@@ -45,8 +46,8 @@ suspend fun exportImage(renderer: StudioRenderer, spec: StudioSpec, seconds: Flo
         bitmap.recycle()
     }
 
-/** One silent loop at 720p. Frames are drawn by the GPU straight into the hardware encoder. */
-suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, out: File, onProgress: (Float) -> Unit) =
+/** One loop at 720p, with the sound of its part of the song when there is any. Frames are drawn by the GPU straight into the hardware encoder. */
+suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, sound: Sound?, out: File, onProgress: (Float) -> Unit) =
     withContext(Dispatchers.Default) {
         val frames = spec.seconds * FPS
         val w = 720
@@ -60,6 +61,7 @@ suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, out: File, o
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         val muxer = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         var track = -1
+        var voice = -1
         var written = 0
         val info = MediaCodec.BufferInfo()
 
@@ -67,7 +69,11 @@ suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, out: File, o
             while (true) {
                 val i = codec.dequeueOutputBuffer(info, if (toEnd) 2_000_000 else 0)
                 when {
-                    i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> { track = muxer.addTrack(codec.outputFormat); muxer.start() }
+                    i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        track = muxer.addTrack(codec.outputFormat)
+                        if (sound != null) voice = muxer.addTrack(sound.format)
+                        muxer.start()
+                    }
                     i == MediaCodec.INFO_TRY_AGAIN_LATER -> if (toEnd) throw IOException("Encoder video berhenti merespons") else return
                     i >= 0 -> {
                         val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
@@ -105,6 +111,10 @@ suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, out: File, o
                 surface.release()
             }
             if (written < frames * 9 / 10) throw IOException("Video tidak lengkap ($written dari $frames gambar)")
+            sound?.pieces?.forEach { (at, bytes) ->
+                info.set(0, bytes.size, at, MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                muxer.writeSampleData(voice, ByteBuffer.wrap(bytes), info)
+            }
             muxer.stop()
         } finally {
             codec.release()
@@ -136,9 +146,21 @@ suspend fun saveToGallery(context: Context, file: File, format: Format): Uri = w
     uri
 }
 
-/** Loudness of one part of the song, 30 values a second scaled to 0..1, so frames can move with the real music. */
-suspend fun loadEnvelope(context: Context, track: Track, startMs: Long, seconds: Int): FloatArray? = runInterruptible(Dispatchers.IO) {
-    val frames = seconds * FPS
+/** Decoded sound of one part of a song; the channels take turns in [data]. */
+class Pcm(val rate: Int, val channels: Int, val data: ShortArray)
+
+/** Loudness 30 times a second scaled to 0..1, so frames can move with the real music. */
+fun Pcm.envelope(): FloatArray? {
+    val step = rate * channels / FPS
+    return normalise(List(data.size / step) { f ->
+        var sum = 0.0
+        for (i in f * step until (f + 1) * step) sum += (data[i] / 32768.0).let { it * it }
+        sqrt(sum / step).toFloat()
+    })
+}
+
+/** Null when the address cannot be read or the song ends before this part. */
+suspend fun loadPart(context: Context, track: Track, startMs: Long, seconds: Int): Pcm? = runInterruptible(Dispatchers.IO) {
     val url = track.lowUrl.ifEmpty { track.streamUrl }
     if (!isPlayableUrl(url)) return@runInterruptible null
     val extractor = MediaExtractor()
@@ -152,14 +174,14 @@ suspend fun loadEnvelope(context: Context, track: Track, startMs: Long, seconds:
         extractor.selectTrack(index)
         if (startMs > 0) extractor.seekTo(startMs * 1000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
         codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).apply { configure(format, null, null, 0); start() }
-        val loud = ArrayList<Float>(frames)
         val info = MediaCodec.BufferInfo()
-        var perFrame = 0
+        var out: ShortArray? = null
+        var rate = 0
+        var channels = 0
         var float = false
-        var sum = 0.0
-        var count = 0
+        var filled = 0
         var inputDone = false
-        while (loud.size < frames) {
+        while (out == null || filled < out.size) {
             if (Thread.interrupted()) throw InterruptedException()
             if (!inputDone) codec.dequeueInputBuffer(10_000).takeIf { it >= 0 }?.let { i ->
                 val size = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
@@ -169,22 +191,22 @@ suspend fun loadEnvelope(context: Context, track: Track, startMs: Long, seconds:
             }
             val o = codec.dequeueOutputBuffer(info, 10_000)
             if (o < 0) continue
-            if (perFrame == 0) codec.outputFormat.let {
-                perFrame = it.getInteger(MediaFormat.KEY_SAMPLE_RATE) * it.getInteger(MediaFormat.KEY_CHANNEL_COUNT) / FPS
-                float = it.containsKey(MediaFormat.KEY_PCM_ENCODING) && it.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+            if (out == null) {
+                val pcm = codec.outputFormat
+                rate = pcm.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                channels = pcm.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                float = pcm.containsKey(MediaFormat.KEY_PCM_ENCODING) && pcm.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                out = ShortArray(rate * channels * seconds)
             }
+            val all = out
             val buffer = codec.getOutputBuffer(o)!!.order(ByteOrder.nativeOrder())
             buffer.position(info.offset).limit(info.offset + info.size)
-            fun add(v: Double) {
-                sum += v * v
-                if (++count == perFrame) { loud += sqrt(sum / count).toFloat(); sum = 0.0; count = 0 }
-            }
-            if (float) buffer.asFloatBuffer().let { while (it.hasRemaining()) add(it.get().toDouble()) }
-            else buffer.asShortBuffer().let { while (it.hasRemaining()) add(it.get() / 32768.0) }
+            if (float) buffer.asFloatBuffer().let { while (it.hasRemaining() && filled < all.size) all[filled++] = (it.get() * 32767).toInt().coerceIn(-32768, 32767).toShort() }
+            else buffer.asShortBuffer().let { val n = minOf(it.remaining(), all.size - filled); it.get(all, filled, n); filled += n }
             codec.releaseOutputBuffer(o, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
-        normalise(loud.take(frames))
+        if (out == null || filled == 0) null else Pcm(rate, channels, out.copyOf(filled))
     } catch (_: IOException) {
         null
     } catch (_: IllegalStateException) { // includes MediaCodec.CodecException
@@ -192,6 +214,53 @@ suspend fun loadEnvelope(context: Context, track: Track, startMs: Long, seconds:
     } finally {
         codec?.release()
         extractor.release()
+    }
+}
+
+/** Sound ready for an MP4: pieces of AAC with their time in microseconds. */
+class Sound(val format: MediaFormat, val pieces: List<Pair<Long, ByteArray>>)
+
+/** The first and last moment are faded, because a cut through a wave is heard as a click. */
+fun Pcm.fadedAt(i: Int): Short {
+    val edge = rate * channels / 8
+    return (data[i] * (minOf(i, data.size - 1 - i).toFloat() / edge).coerceAtMost(1f)).toInt().toShort()
+}
+
+fun Pcm.toAac(): Sound {
+    val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+    try {
+        codec.configure(MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, channels).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, 96_000 * channels)
+        }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        val info = MediaCodec.BufferInfo()
+        val pieces = mutableListOf<Pair<Long, ByteArray>>()
+        var format: MediaFormat? = null
+        var at = 0
+        var inputDone = false
+        var idle = 0
+        while (true) {
+            if (!inputDone) codec.dequeueInputBuffer(10_000).takeIf { it >= 0 }?.let { i ->
+                val room = codec.getInputBuffer(i)!!.order(ByteOrder.nativeOrder()).asShortBuffer()
+                val n = minOf(room.remaining() / channels * channels, data.size - at)
+                for (k in at until at + n) room.put(fadedAt(k))
+                inputDone = n == 0
+                codec.queueInputBuffer(i, 0, n * 2, at / channels * 1_000_000L / rate, if (inputDone) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                at += n
+            }
+            val o = codec.dequeueOutputBuffer(info, 10_000)
+            if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) format = codec.outputFormat
+            if (o < 0) { if (++idle > 500) throw IOException("Encoder suara berhenti merespons"); continue }
+            idle = 0
+            if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0)
+                pieces += info.presentationTimeUs to ByteArray(info.size).also { codec.getOutputBuffer(o)!!.run { position(info.offset); get(it) } }
+            codec.releaseOutputBuffer(o, false)
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+        }
+        return Sound(format ?: throw IOException("Encoder suara tidak menjawab"), pieces)
+    } finally {
+        codec.release()
     }
 }
 

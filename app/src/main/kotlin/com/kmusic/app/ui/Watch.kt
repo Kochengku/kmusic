@@ -19,6 +19,14 @@ import androidx.annotation.Keep
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import com.kmusic.app.data.sharp
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -128,7 +136,7 @@ private class Remote {
 @Keep
 private class Reports(private val view: WebView, private val videos: Videos, private val remote: Remote) {
     @JavascriptInterface fun state(code: Int) { view.post { Log.i("Kmusic", "YouTube player state $code"); videos.onState(code) } }
-    @JavascriptInterface fun time(at: Int, length: Int) { view.post { videos.at(at); videos.durationMs = length } }
+    @JavascriptInterface fun time(at: Int, length: Int) { view.post { videos.report(at, length) } }
     @JavascriptInterface fun error(code: Int) {
         view.post {
             Log.w("Kmusic", "YouTube player error $code for ${videos.now?.id}")
@@ -140,7 +148,8 @@ private class Reports(private val view: WebView, private val videos: Videos, pri
 
 private val Snow = Color(0xFFF6F0F4)
 private val MiniSize = 200.dp // YouTube allows no smaller player
-val MiniVideoSpace = MiniSize + 24.dp
+private val BarCover = 48.dp
+fun miniVideoSpace(covered: Boolean) = (if (covered) BarCover + 20.dp else MiniSize + 16.dp) + 8.dp
 
 /** Glass for a page that has its own light behind it. */
 private fun Modifier.frost() = clip(RoundedCornerShape(28.dp))
@@ -148,9 +157,9 @@ private fun Modifier.frost() = clip(RoundedCornerShape(28.dp))
     .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.05f))), RoundedCornerShape(28.dp))
 
 /**
- * YouTube's own embedded player, untouched: its controls, branding and ads stay, and nothing is drawn over it.
- * It lies above all pages at one fixed place in the tree, so moving between pages never interrupts it. It is always
- * visible: large on its page, small above the tabs, or in Android's floating window. Its terms forbid playing unseen.
+ * YouTube's own embedded player behind the cover of the song. The cover steps aside whenever the song does not move on,
+ * so advertisements, questions and faults are seen and can be answered, and whenever the user wants to see the video.
+ * The player lies above all pages at one fixed place in the tree, so moving between pages never interrupts it.
  */
 @Composable
 fun VideoHost(dock: Dp, native: Boolean, liked: Collection<String>, onPlaylist: (Track) -> Unit) {
@@ -172,6 +181,8 @@ fun VideoHost(dock: Dp, native: Boolean, liked: Collection<String>, onPlaylist: 
         if (now.channel.isEmpty() && !now.playlist && prefs.hasYouTubeKey())
             attempt { app.library.youtube.byId(listOf(now.id)) }.getOrNull()?.firstOrNull()?.let(videos::describe)
     }
+    val cover = recordCover(now)
+    val covered = videos.covered
     val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
     val direction = LocalLayoutDirection.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -180,24 +191,50 @@ fun VideoHost(dock: Dp, native: Boolean, liked: Collection<String>, onPlaylist: 
         val room = maxWidth - left - bars.calculateRightPadding(direction)
         val wide = maxWidth > maxHeight
         val card = minOf(room - 24.dp, 560.dp)
-        val place = when {
+        // Where the cover lies.
+        val art = when {
             videos.floating -> DpRect(0.dp, 0.dp, maxWidth, maxHeight)
+            !videos.open -> DpRect(DpOffset((maxWidth - card) / 2 + 12.dp, maxHeight - dock - BarCover - 18.dp), DpSize(BarCover, BarCover))
+            wide -> minOf(maxHeight - top - bars.calculateBottomPadding() - 24.dp, room * 0.42f).let { DpRect(DpOffset(left + 64.dp, top + 12.dp), DpSize(it, it)) }
+            else -> minOf(room - 48.dp, 420.dp, maxOf(maxHeight * 0.46f, MiniSize)).let { DpRect(DpOffset(left + (room - it) / 2, top + 64.dp), DpSize(it, it)) }
+        }
+        val place = when {
+            videos.floating -> art
+            // A little smaller than the cover, whose round corners would show it.
+            covered && !videos.open -> DpRect(DpOffset(art.left + 4.dp, art.top + 4.dp), DpSize(MiniSize, MiniSize))
+            covered -> DpRect(art.left + 12.dp, art.top + 12.dp, art.right - 12.dp, art.bottom - 12.dp)
             !videos.open -> DpRect(DpOffset((maxWidth - card) / 2 + 8.dp, maxHeight - dock - MiniSize - 8.dp), DpSize(MiniSize, MiniSize))
             wide -> {
                 val h = minOf(maxHeight - top - bars.calculateBottomPadding() - 16.dp, (room - 144.dp) * 9f / 16f).coerceAtLeast(MiniSize)
                 DpRect(DpOffset(left + 64.dp, top + 8.dp), DpSize(h * 16f / 9f, h))
             }
             else -> {
+                // In the middle of the cover's place, so nothing below it moves when the cover steps aside.
                 val w = room - 24.dp
-                DpRect(DpOffset(left + 12.dp, top + 60.dp), DpSize(w, (w * 9f / 16f).coerceAtLeast(MiniSize)))
+                val h = (w * 9f / 16f).coerceIn(MiniSize, maxOf(art.height, MiniSize))
+                DpRect(DpOffset(left + 12.dp, art.top + (art.height - h) / 2), DpSize(w, h))
             }
         }
         if (videos.floating) Box(Modifier.fillMaxSize().background(Color.Black))
         AnimatedVisibility(videos.open && !videos.floating, enter = fadeIn(tween(180)) + scaleIn(tween(220), 0.96f), exit = fadeOut(tween(160))) {
-            WatchPage(now, videos, remote, place, wide, "YOUTUBE:${now.id}" in liked, onPlaylist)
+            WatchPage(now, cover, videos, remote, if (wide && !covered) place else art, wide, "YOUTUBE:${now.id}" in liked, onPlaylist)
         }
-        if (!videos.open && !videos.floating) MiniVideo(now, videos, remote, Modifier.offset((maxWidth - card) / 2, place.top - 8.dp).width(card))
-        Player(videos, remote, native, Modifier.offset(place.left, place.top).size(place.width, place.height))
+        if (!videos.open && !videos.floating) Modifier.offset((maxWidth - card) / 2, (if (covered) art.top - 10.dp else place.top - 8.dp)).width(card).let {
+            if (covered) MiniBar(now, videos, remote, it) else MiniVideo(now, videos, remote, it)
+        }
+        val small = covered && !videos.open && !videos.floating
+        // The page inside keeps the size YouTube asks for; only its picture shrinks with the bar.
+        Player(videos, remote, native, Modifier.offset(place.left, place.top).size(place.width, place.height).graphicsLayer {
+            transformOrigin = TransformOrigin(0f, 0f)
+            if (small) { scaleX = (BarCover - 8.dp) / MiniSize; scaleY = scaleX }
+        })
+        AnimatedVisibility(covered, Modifier.offset(art.left, art.top).size(art.width, art.height), enter = fadeIn(tween(220)), exit = fadeOut(tween(160))) {
+            val shape = RoundedCornerShape(if (videos.floating) 0.dp else if (small) 12.dp else 28.dp)
+            CoverArt(
+                now, cover, Modifier.fillMaxSize().shadow(if (small || videos.floating) 0.dp else 28.dp, shape)
+                    .then(if (small) Modifier.clickable(onClickLabel = "Buka pemutar") { videos.open = true } else Modifier.still()), shape,
+            )
+        }
     }
 }
 
@@ -206,7 +243,39 @@ private fun Modifier.still() = pointerInput(Unit) { detectTapGestures { } }
 
 @Composable
 private fun Play(videos: Videos, remote: Remote, size: Dp) =
-    PlayButton(videos.playing, size, buffering = false) { if (videos.playing) remote.pause() else if (videos.error != 0) videos.retry() else remote.play() }
+    PlayButton(videos.playing, size, buffering = videos.loading) { if (videos.playing) remote.pause() else if (videos.error != 0) videos.retry() else remote.play() }
+
+/** The cover of the record; until it is found, or when there is none, the picture of the video cut to a square. */
+@Composable
+private fun recordCover(now: Video): String {
+    val library = LocalContext.current.app.library
+    return produceState("", now.id, now.title) {
+        value = ""
+        if (!now.playlist && now.channel.isNotEmpty()) value = attempt { library.release(now.toTrack()) }.getOrNull()?.cover.orEmpty()
+    }.value
+}
+
+@Composable
+private fun CoverArt(now: Video, record: String, modifier: Modifier, shape: Shape) = Box(modifier.clip(shape)) {
+    Cover(now.artwork, now.id, Modifier.fillMaxSize(), shape)
+    // Both are larger pictures of the same song; whichever does not exist stays invisible.
+    for (url in listOf(sharp(now.artwork), record)) if (url.isNotEmpty() && url != now.artwork)
+        AsyncImage(picture(url), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+}
+
+@Composable
+private fun MiniBar(now: Video, videos: Videos, remote: Remote, modifier: Modifier) = Row(
+    modifier.height(BarCover + 20.dp).glass(DockShape).clickable(onClickLabel = "Buka pemutar") { videos.open = true }.padding(start = BarCover + 24.dp, end = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+        Text(now.title, Modifier.basicMarquee(), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+        Text(now.channel.removeSuffix(" - Topic"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    Play(videos, remote, 44.dp)
+    Tap(R.drawable.ic_skip_next_fill, "Berikutnya", enabled = now.playlist || videos.hasNext) { videos.step(remote, true) }
+    Tap(R.drawable.ic_close, "Tutup pemutar", size = 20.dp, onClick = videos::close)
+}
 
 private fun Videos.step(remote: Remote, forward: Boolean) =
     if (now?.playlist == true) { if (forward) remote.next() else remote.previous() } else if (forward) next() else previous()
@@ -233,12 +302,22 @@ private fun MiniVideo(now: Video, videos: Videos, remote: Remote, modifier: Modi
 
 @Composable
 private fun WatchPage(
-    now: Video, videos: Videos, remote: Remote, place: DpRect, wide: Boolean, liked: Boolean, onPlaylist: (Track) -> Unit,
+    now: Video, cover: String, videos: Videos, remote: Remote, place: DpRect, wide: Boolean, liked: Boolean, onPlaylist: (Track) -> Unit,
 ) = KmusicTheme(dark = true) {
     Box(Modifier.fillMaxSize().background(Ink).still()) {
-        Aurora(coverColor(now.artwork).family(), Ink, Modifier.fillMaxSize(), 0.95f, videos.playing)
+        Aurora(coverColor(cover.ifEmpty { now.artwork }).family(), Ink, Modifier.fillMaxSize(), 0.95f, videos.playing)
         CompositionLocalProvider(LocalContentColor provides Snow) {
-            if (wide) Row(Modifier.fillMaxSize().safeDrawingPadding(), verticalAlignment = Alignment.CenterVertically) {
+            val lyrics = @Composable {
+                LyricsCard(now.toTrack(), { videos.position }, videos.playing, { ms -> videos.at(ms.toInt()); remote.seek(ms.toInt()) }, Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).frost())
+            }
+            if (wide && videos.covered) Row(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Tap(R.drawable.ic_keyboard_arrow_down, "Kecilkan pemutar") { videos.open = false }
+                Spacer(Modifier.width(place.width + 28.dp))
+                LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(vertical = 12.dp)) {
+                    item(key = "now") { NowPane(now, videos, remote, liked, onPlaylist) }
+                    if (!now.playlist) item(key = "lyrics") { lyrics() }
+                }
+            } else if (wide) Row(Modifier.fillMaxSize().safeDrawingPadding(), verticalAlignment = Alignment.CenterVertically) {
                 Tap(R.drawable.ic_keyboard_arrow_down, "Kecilkan pemutar") { videos.open = false }
                 Spacer(Modifier.width(place.width + 32.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -252,12 +331,10 @@ private fun WatchPage(
                     Text("Sedang diputar", Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.width(48.dp))
                 }
-                Spacer(Modifier.height(place.height + 16.dp))
+                Spacer(Modifier.height(place.height + 28.dp))
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
                     item(key = "now") { NowPane(now, videos, remote, liked, onPlaylist) }
-                    if (!now.playlist) item(key = "lyrics") {
-                        LyricsCard(now.toTrack(), { videos.position }, videos.playing, { ms -> videos.at(ms.toInt()); remote.seek(ms.toInt()) }, Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).frost())
-                    }
+                    if (!now.playlist) item(key = "lyrics") { lyrics() }
                     if (videos.queue.size > 1) item(key = "next") { SectionTitle("Daftar putar", "Lanjut sendiri setelah lagu selesai") }
                     if (videos.queue.size > 1) itemsIndexed(videos.queue, { i, v -> "$i${v.id}" }) { i, v -> VideoRow(v, i == videos.index, videos.playing) { videos.to(i) } }
                     item(key = "note") {
@@ -327,7 +404,8 @@ private fun NowPane(now: Video, videos: Videos, remote: Remote, liked: Boolean, 
             }
             Tap(R.drawable.ic_open_in_new, "Buka di sumbernya") { browser.openUri("https://www.youtube.com/" + if (now.playlist) "playlist?list=${now.id}" else "watch?v=${now.id}") }
         }
-        // The picture of these recordings is just the cover. Hiding a video is not allowed, choosing another recording is.
+        TextButton({ videos.bare = !videos.bare }) { Text(if (videos.bare) "Tampilkan sampul" else "Lihat videonya") }
+        // Official recordings have no spoken intro, so their lyrics fit better.
         if (!now.coverOnly && !now.playlist && now.channel.isNotEmpty() && prefs?.hasYouTubeKey() == true) TextButton(
             {
                 looking = true
@@ -337,12 +415,12 @@ private fun NowPane(now: Video, videos: Videos, remote: Remote, liked: Boolean, 
                     val same = found.getOrNull()?.firstOrNull { it.coverOnly && name.contains(songName(it.title), ignoreCase = true) }
                     if (videos.now?.id == now.id) {
                         if (same != null) videos.swap(same)
-                        else app.messages.tryEmit(found.exceptionOrNull()?.userMessage() ?: "Versi foto sampul lagu ini tidak ditemukan")
+                        else app.messages.tryEmit(found.exceptionOrNull()?.userMessage() ?: "Versi audio resmi lagu ini tidak ditemukan")
                     }
                     looking = false
                 }
             }, enabled = !looking,
-        ) { Text(if (looking) "Mencari versi foto sampul" else "Ganti ke versi foto sampul") }
+        ) { Text(if (looking) "Mencari versi audio resmi" else "Ganti ke versi audio resmi") }
     }
 }
 
@@ -427,6 +505,6 @@ private fun page(video: Video, origin: String) = """
 playerVars:{playsinline:1,autoplay:1,rel:0,origin:'$origin'${if (video.playlist) ",listType:'playlist',list:'${video.id}'" else ""}},
 events:{onReady:function(e){if(v)e.target.loadVideoById(v);else e.target.playVideo()},onStateChange:function(e){kmusic.state(e.data);tell()},onError:function(e){kmusic.error(e.data)}}})}
 function tell(){if(y&&y.getDuration)kmusic.time(Math.round(y.getCurrentTime()*1000),Math.round(y.getDuration()*1000))}
-setInterval(function(){if(y&&y.getPlayerState&&y.getPlayerState()==1)tell()},500)</script>
+setInterval(tell,500)</script>
 <script src="https://www.youtube.com/iframe_api" onerror="kmusic.error(-1)"></script>
 """.trimIndent()

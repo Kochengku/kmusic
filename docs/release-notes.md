@@ -1,28 +1,25 @@
-Kmusic 1.2.0 membuat lagu populer terus berbunyi selagi kamu menjelajah, menambah lirik, dan memperluas Studio.
+Kmusic 1.3.0 menampilkan lagu populer seperti pemutar album, membawa liriknya, dan memperluas Studio.
 
 **Yang baru**
 
-- Lagu populer tetap diputar saat kamu pindah halaman, dalam kartu kaca kecil di atas menu. Keluar dari Kmusic, dan lagunya lanjut di jendela kecil Android.
-- Halaman pemutar baru bergaya liquid glass dengan sampul, garis lagu, acak, ulangi, suka, playlist, dan daftar berikutnya.
-- Pencarian mendahulukan rekaman yang gambarnya hanya foto sampul. Untuk video klip ada tombol "Ganti ke versi foto sampul".
-- Lirik: tempel sekali, lalu ketuk sambil mendengarkan supaya setiap baris mengikuti lagu. Lirik dengan waktu (format LRC) langsung cocok.
-- Studio: pilih bagian lagu 5, 8, atau 15 detik, dan liriknya tampil di atas foto sesuai bagian itu dalam tiga gaya.
-- Studio: dua bingkai baru (Piringan Hitam dan Kartu Lirik) dan lima nuansa foto.
-- Jamendo langsung aktif. Kamu tidak perlu lagi mengisi Client ID.
-- Timer tidur 15, 30, atau 60 menit.
+- Lagu populer tampil sebagai foto sampul album, bukan video. Sampul aslinya dicari otomatis. Kalau tetap mau menonton, tekan "Lihat videonya".
+- Pemutar kecil di atas menu sekarang hanya setinggi satu baris.
+- Ikon YouTube dihapus dari seluruh halaman Kmusic.
+- Lirik muncul sendiri, juga untuk lagu populer, dan mengikuti lagunya bila panjang rekamannya sama.
+- Studio: bingkai "3D Dikelilingi Album". Fotomu berdiri 3D di tengah, dua album di kiri dan dua di kanan. Pilih empat foto sendiri, atau biarkan memakai sampul lagu yang baru diputar.
+- Studio: video MP4 sekarang bersuara untuk file lagumu sendiri dan lagu yang lisensinya mengizinkan.
 
 **Yang diperbaiki**
 
-- "Pilih lagu" di Studio kosong walaupun lagu sudah diputar. Lagu populer sekarang tercatat di riwayat, bisa disukai, dan masuk playlist.
-- Sumber musik tidak lagi cepat menyerah di sinyal lemah, dan server yang sibuk dicoba sekali lagi.
-- Sumber yang sedang tidak menjawab tidak lagi memenuhi hasil pencarian dengan pesan merah.
+- Lagu populer di Studio sekarang dikenali. Gerakannya mengikuti cuplikan resmi lagu itu, bukan irama umum.
 
 **Yang perlu diketahui**
 
-- Lagu populer berhenti saat layar mati. Penyedianya melarang pemutaran yang tidak terlihat. Lagu dari sumber lain tetap berbunyi.
-- Kmusic tidak membawa lirik lagu label besar, karena belum ada sumber gratis yang berlisensi. Kamu bisa menempelkannya sendiri.
-- Video dari Studio tidak bersuara.
+- Saat ada iklan atau pertanyaan dari penyedianya, sampul menyingkir sebentar supaya kamu bisa menanggapinya.
+- Suara lagu populer tidak bisa disalin ke video Studio. Pilih file lagunya dari HP lewat "Pilih file suara".
+- Lirik berasal dari LRCLIB, yang diisi penggunanya. Sebagian lagu belum ada, dan sebagian bisa keliru.
+- Lagu populer berhenti saat layar mati. Lagu dari sumber lain tetap berbunyi.
 
 **Memasang**
 
-Unduh `Kmusic-1.2.0.apk`, buka, lalu izinkan pemasangan dari sumber ini jika Android bertanya. Versi sebelumnya langsung diperbarui dan koleksimu tetap ada. Berkas `-debug.apk` hanya untuk pengembang.
+Unduh `Kmusic-1.3.0.apk`, buka, lalu izinkan pemasangan dari sumber ini jika Android bertanya. Versi sebelumnya langsung diperbarui dan koleksimu tetap ada. Berkas `-debug.apk` hanya untuk pengembang.

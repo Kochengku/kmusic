@@ -103,7 +103,8 @@ class Http(private val context: Context) {
         val body = it.body.string()
         if (!it.isSuccessful) throw HttpError(it.code, body)
         try {
-            JSONObject(body)
+            // Some sources answer with a bare list.
+            JSONObject(if (body.startsWith("[")) "{\"items\":$body}" else body)
         } catch (e: org.json.JSONException) {
             throw IOException("Jawaban sumber tidak terbaca", e)
         }

@@ -46,7 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The words of a song: from its source where the artist published them, otherwise what the user pasted.
+ * The words of a song: what the user pasted, otherwise what the artist or LRCLIB published.
  * Timed words follow the music; plain ones can be timed by tapping along once.
  */
 @Composable
@@ -54,7 +54,9 @@ fun LyricsCard(track: Track, position: () -> Long, playing: Boolean, seek: (Long
     val library = LocalContext.current.app.library
     val app = LocalContext.current.app
     var version by remember { mutableIntStateOf(0) }
-    val text by produceState("", track.key, version) { value = ""; value = attempt { library.lyrics(track) }.getOrDefault("") }
+    // Null while looking.
+    val found by produceState<Result<String>?>(null, track.key, track.durationMs, version) { value = null; value = attempt { library.lyrics(track) } }
+    val text = found?.getOrNull().orEmpty()
     val lines = remember(text) { parseLyrics(text) }
     var editing by rememberSaveable(track.key) { mutableStateOf(false) }
     // Times tapped so far, or null when nobody is tapping.
@@ -72,7 +74,12 @@ fun LyricsCard(track: Track, position: () -> Long, playing: Boolean, seek: (Long
         // The button has to be under the thumb at once; the card usually starts below the edge.
         if (done != null) LaunchedEffect(Unit) { delay(150); view.bringIntoView() }
         when {
-            lines.isEmpty() -> Text("Belum ada lirik untuk lagu ini. Tempel sekali, lalu tersimpan di HP ini.", style = MaterialTheme.typography.bodyMedium, color = Quiet)
+            found == null -> Text("Mencari lirik", style = MaterialTheme.typography.bodyMedium, color = Quiet)
+            found?.isFailure == true -> {
+                Text("Lirik belum bisa dimuat. Periksa internetmu.", style = MaterialTheme.typography.bodyMedium, color = Quiet)
+                TextButton({ version++ }) { Text("Coba lagi") }
+            }
+            lines.isEmpty() -> Text("Lirik lagu ini belum ada di koleksi. Tempel sekali, lalu tersimpan di HP ini.", style = MaterialTheme.typography.bodyMedium, color = Quiet)
             done != null -> {
                 Text("Tekan tombol tepat saat baris ini mulai dinyanyikan (${done.size + 1} dari ${lines.size})", style = MaterialTheme.typography.bodySmall, color = Quiet)
                 Text(lines[done.size].text, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.headlineSmall)

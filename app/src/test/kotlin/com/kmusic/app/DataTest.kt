@@ -4,6 +4,9 @@ import com.kmusic.app.studio.stillAt
 import com.kmusic.app.studio.StudioSpec
 import com.kmusic.app.player.Videos
 import com.kmusic.app.data.*
+import com.kmusic.app.studio.Pcm
+import com.kmusic.app.studio.envelope
+import com.kmusic.app.studio.fadedAt
 import com.kmusic.app.studio.normalise
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -165,6 +168,54 @@ class DataTest {
         assertEquals(listOf(0L, 4_000L), spread(listOf("a", "b"), 8_000).map { it.at })
         assertEquals(emptyList<LyricLine>(), spread(emptyList(), 8_000))
         assertEquals(1.25f, StudioSpec(lyrics = listOf(LyricLine(0, ""), LyricLine(500, "a"), LyricLine(2_000, "b"))).stillAt(), 0.001f)
+    }
+
+    @Test fun songsAreRecognised() {
+        fun song(title: String, artist: String, seconds: Long) = Track("YOUTUBE:x", Source.YOUTUBE, title, artist, "", durationMs = seconds * 1000)
+        val clip = song("Dewa 19 feat. Ari Lasso - Kangen (Official Music Video) | Aquarius", "Aquarius Musikindo", 300)
+        assertEquals(listOf("dewa 19 kangen"), songAsks(clip))
+        assertEquals(listOf("kangen dewa 19", "kangen"), songAsks(song("Kangen", "Dewa 19", 300)))
+        assertEquals("aespa whiplash", songAsks(song("aespa 에스파 'Whiplash' MV", "SMTOWN", 183)).last())
+        assertTrue(clip.isSong("Kangen", "Dewa 19") && clip.isSong("Dewa 19 - Kangen (Lyrics)", "Dewa 19"))
+        assertFalse(clip.isSong("Kangen", "Tiara") || clip.isSong("Kangen Band", "Dewa 19") || clip.isSong("", "Dewa 19"))
+        val found = JSONObject("""{"items":[
+            {"trackName":"Kangen","artistName":"Orang Lain","duration":300,"syncedLyrics":"[00:01.00]salah","plainLyrics":"salah"},
+            {"trackName":"Kangen","artistName":"Dewa 19","duration":334,"syncedLyrics":"[00:01.00]jauh","plainLyrics":"jauh"},
+            {"trackName":"Kangen","artistName":"Dewa 19","duration":301,"syncedLyrics":"[00:02.00]tepat","plainLyrics":"tepat"}]}""").getJSONArray("items").objects()
+        assertEquals("[00:02.00]tepat", pickLyrics(found, clip))
+        assertEquals("jauh", pickLyrics(found, clip.copy(durationMs = 360_000))) // another length: words without times
+        assertEquals("", pickLyrics(found, song("Lagu Lain", "Dewa 19", 300)))
+        val record = JSONObject("""{"data":[{"title":"Kangen","duration":299,"artist":{"name":"Dewa 19"},"album":{"cover_xl":"c"},"preview":"p"}]}""").getJSONArray("data").objects()
+        assertEquals(Release("c", "p"), pickRelease(record, clip))
+        assertTrue(clip.copy(license = "CC BY-NC 4.0").soundAllowed && clip.copy(license = "CC0").soundAllowed)
+        assertFalse(clip.soundAllowed || clip.copy(license = "CC BY-NC-ND 3.0").soundAllowed)
+    }
+
+    @Test fun coverStepsAsideWhenTheSongStands() {
+        val v = Videos({}) {}
+        v.play(listOf(Video("a", "a", "Kanal", "", 200_000)), Video("a", "a", "Kanal", "", 200_000))
+        v.report(0, 0, clock = 10_000)
+        assertTrue(v.covered)
+        v.report(0, 0, clock = 15_500) // nothing heard for five seconds: an advertisement or a question
+        assertFalse(v.covered)
+        v.onState(1)
+        v.report(500, 200_000, clock = 16_000)
+        assertTrue(v.covered)
+        v.report(900, 30_000, clock = 16_500) // the length of something else
+        assertFalse(v.covered)
+        v.report(1_000, 200_000, clock = 17_000)
+        v.onState(2)
+        v.report(1_000, 200_000, clock = 60_000) // a pause is no fault
+        assertTrue(v.covered)
+        v.onError(150)
+        assertFalse(v.covered)
+    }
+
+    @Test fun soundHasSoftEdges() {
+        val pcm = Pcm(8_000, 1, ShortArray(16_000) { if (it / 800 % 2 == 0) 10_000 else 1_000 })
+        assertEquals(listOf(0, 5_000, 10_000), listOf(0, 500, 1_600).map { pcm.fadedAt(it).toInt() })
+        assertEquals(0, pcm.fadedAt(15_999).toInt())
+        assertEquals(60, pcm.envelope()!!.size)
     }
 
     @Test fun envelopeIsScaled() {
