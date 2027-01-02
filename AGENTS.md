@@ -4,13 +4,11 @@ Baca ini dulu, lalu `README.md`. Pemilik proyek berbahasa Indonesia: balas dan t
 
 ## Pekerjaan terakhir (2 Januari 2027)
 
-**Kmusic 1.4.1 sudah terbit** dari commit `46ec88f`, setelah semua uji lulus (run 53267185326). Checksum cocok dan tanda tangannya sama dengan 1.4.0, jadi bisa dipasang sebagai pembaruan.
+**Kmusic 1.4.2 sudah terbit** dari commit `5f362b8` (tag `v1.4.2`, versionCode 7). Semua uji lulus pada run 53289780375. Sertifikat APK rilis sama dengan 1.4.1. SHA-256 Kmusic-1.4.2.apk dari log rilis: `9bf546c24f639a4e162c99929f6ac69a271a31fe1646287b053ce2ca0a410af6`.
 
-### Perubahan setelah 1.4.1
-
-- Kolom "Lirik bagian ini" di `LyricsSection` kini langsung menampilkan hasil ketikan dari `vm.write` tanpa menunggu `StateFlow` dikumpulkan. Perubahan dari pilihan baris dan waktu lagu tetap mengikuti model.
-- Uji `studio` dan `studio-3` memeriksa teks lengkap setelah keyboard ditutup. Periksa hasil CI sebelum rilis. Di run 53263162524, "menyanyi" pernah terpotong menjadi "menyan". Penyebabnya belum dipastikan.
-- Pemilik menyetujui rilis 1.4.2 setelah semua uji lulus. Nomor versi sudah dinaikkan menjadi 1.4.2 (7). Periksa hasil GitHub Actions dan tag sebelum menerbitkan agar tidak terjadi rilis ganda. Rilis setelah 1.4.2 perlu izin baru.
+- Kolom "Lirik bagian ini" di Studio langsung menampilkan hasil ketikan. Uji `studio` dan `studio-3` memeriksa teks lengkap setelah keyboard ditutup dan keduanya lulus.
+- Android 15 sempat gagal menjeda lagu dari notifikasi (`core`) dan Dynamic Island (`system`). Keduanya lulus saat diulang dengan APK yang sama. Jika berulang, periksa tangkapan layar dan log sebelum mengubah kode.
+- Pemicu sementara untuk 1.4.2 sudah dihapus. Rilis kembali lewat tag `v*`. Tidak ada pekerjaan rilis 1.4.2 yang tersisa.
 
 ### Bila uji CI gagal
 
