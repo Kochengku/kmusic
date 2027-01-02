@@ -4,13 +4,11 @@ Baca ini dulu, lalu `README.md`. Pemilik proyek berbahasa Indonesia: balas dan t
 
 ## Pekerjaan terakhir (2 Januari 2027)
 
-**Perubahan setelah 1.4.2 sedang diuji.** Tombol tutup pemutar mini, pencarian audio Studio, pratinjau otomatis dari pilihan lagu atau file, dan ekspor 1080 piksel. Lirik memakai TextFieldState. Pratinjau saat kembali ke tab Studio mengikuti posisi pemutar. Lagu menerima impor MP3 dari HP. Desain dan Efek menggantikan Gaya dan Tampilan. Periksa `studio`, `studio-1`, `studio-4` dan `youtube` sebelum rilis. Jangan menyalin audio dari sumber yang tidak mengizinkan.
+**Kmusic 1.4.3 sudah terbit** dari commit `4a7b63c` (tag `v1.4.3`, versionCode 8). Semua uji lulus pada run 53319743417 setelah mengulang `studio-1`. Sertifikat APK rilis sama dengan 1.4.2. Kedua APK diunduh ulang dari rilis dan checksum cocok. SHA-256 Kmusic-1.4.3.apk `0e7821664db8d9ec049fa26c5ed45adb424a41651f28040b6b1d70373ab425ee`.
 
-**Kmusic 1.4.2 sudah terbit** dari commit `5f362b8` (tag `v1.4.2`, versionCode 7). Semua uji lulus pada run 53289780375. Sertifikat APK rilis sama dengan 1.4.1. SHA-256 Kmusic-1.4.2.apk dari log rilis: `9bf546c24f639a4e162c99929f6ac69a271a31fe1646287b053ce2ca0a410af6`.
-
-- Kolom "Lirik bagian ini" di Studio langsung menampilkan hasil ketikan. Uji `studio` dan `studio-3` memeriksa teks lengkap setelah keyboard ditutup dan keduanya lulus.
-- Android 15 sempat gagal menjeda lagu dari notifikasi (`core`) dan Dynamic Island (`system`). Keduanya lulus saat diulang dengan APK yang sama. Jika berulang, periksa tangkapan layar dan log sebelum mengubah kode.
-- Pemicu sementara untuk 1.4.2 sudah dihapus. Rilis kembali lewat tag `v*`. Tidak ada pekerjaan rilis 1.4.2 yang tersisa.
+- Pemutar mini bisa ditutup. Studio menerima MP3 dari HP dan mencari audio yang boleh dipakai. Lirik memakai TextFieldState dan mengikuti posisi pemutar saat kembali ke Studio. Ekspor MP4 dan Foto Live berukuran 1080 piksel pada sisi pendek.
+- Uji ekspor lagu penuh sempat gagal karena hasil ffprobe tidak memuat `streams`. Uji ulang pada APK yang sama lulus (video 59,97 detik, audio 59,98 detik). Jika berulang, periksa apakah salinan whole.mp4 sudah lengkap dan lihat stderr ffprobe. Penyebab belum diketahui.
+- Pemicu sementara 1.4.3 sudah dihapus. Rilis kembali lewat tag `v*`. Tidak ada pekerjaan rilis 1.4.3 yang tersisa.
 
 ### Bila uji CI gagal
 
