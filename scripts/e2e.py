@@ -105,7 +105,7 @@ def scroll_to(label, tries=14, **kw):
     _, h = size()
     for _ in range(tries):
         n = find(label, **kw)
-        if n and n[2][3] < h * 0.78:  # clear of the dock
+        if n and n[2][3] < h * (0.78 if find("Berikutnya") else 0.84):  # clear of the dock, which is lower without a song
             return n
         swipe()
     raise AssertionError(f'"{label}" not found by scrolling')
@@ -179,6 +179,7 @@ def fresh(welcome=False):
     if welcome:
         return
     tap("Mulai dengarkan")
+    time.sleep(2)  # the welcome page is still leaving, and a tap would reach what lies below
 
 
 def crashes():
@@ -254,6 +255,8 @@ def lyrics_by_tapping():
     wait("Baris ini mulai"); time.sleep(2)
     tap("Baris ini mulai"); time.sleep(2); tap("Baris ini mulai")
     time.sleep(2)
+    if not find("dua", exact=False):
+        swipe(0.2)
     # The keyboard may "correct" a word, so only the end of the line is certain.
     assert not find("Cocokkan waktu") and find("dua", exact=False), "the tapped times were not saved"
     shot("lyrics")

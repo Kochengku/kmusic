@@ -21,7 +21,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,7 +54,9 @@ fun LyricsCard(track: Track, position: () -> Long, playing: Boolean, seek: (Long
     val app = LocalContext.current.app
     var version by remember { mutableIntStateOf(0) }
     // Null while looking.
-    val found by produceState<Result<String>?>(null, track.key, track.durationMs, version) { value = null; value = attempt { library.lyrics(track) } }
+    var found by remember(track.key, track.durationMs) { mutableStateOf<Result<String>?>(null) }
+    // The old words stay until the new ones are read, so the page does not jump after saving.
+    LaunchedEffect(track.key, track.durationMs, version) { found = attempt { library.lyrics(track) } }
     val text = found?.getOrNull().orEmpty()
     val lines = remember(text) { parseLyrics(text) }
     var editing by rememberSaveable(track.key) { mutableStateOf(false) }
@@ -77,7 +78,7 @@ fun LyricsCard(track: Track, position: () -> Long, playing: Boolean, seek: (Long
             found == null -> Text("Mencari lirik", style = MaterialTheme.typography.bodyMedium, color = Quiet)
             found?.isFailure == true -> {
                 Text("Lirik belum bisa dimuat. Periksa internetmu.", style = MaterialTheme.typography.bodyMedium, color = Quiet)
-                TextButton({ version++ }) { Text("Coba lagi") }
+                TextButton({ found = null; version++ }) { Text("Coba lagi") }
             }
             lines.isEmpty() -> Text("Lirik lagu ini belum ada di koleksi. Tempel sekali, lalu tersimpan di HP ini.", style = MaterialTheme.typography.bodyMedium, color = Quiet)
             done != null -> {

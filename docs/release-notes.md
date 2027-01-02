@@ -14,7 +14,7 @@ Kmusic 1.4.0 membuat video lirik dari lagu apa pun, menggantungkan kartu album y
 
 **Yang diperbaiki**
 
-- Musik terdengar lebih keras tanpa pecah. Kalau terlalu keras, matikan "Suara lebih keras" di Pengaturan.
+- Musik diputar lebih keras, dengan puncak suara yang ditahan supaya tidak pecah. Untuk lagu populer, hasilnya tergantung HP-mu. Kalau terlalu keras, matikan "Suara lebih keras" di Pengaturan.
 
 **Yang perlu diketahui**
 
