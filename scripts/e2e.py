@@ -1236,13 +1236,17 @@ def studio_whole_song():
         time.sleep(1)
     tap("Sampai lagu selesai")
     wait("sampai 1:00", 10, exact=False)
-    time.sleep(8)
+    # The song is a little over a minute, so the clip began half a minute in; the slider takes it to the front.
+    b = wait("Mulai bagian lagu")[2]
+    sh(f"input tap {b[0] + 12} {(b[1] + b[3]) // 2}")
+    time.sleep(10)
+    assert any(re.match(r"0:0\d sampai 1:00", n[0]) for n in nodes()), [n[0] for n in nodes()][:30]
     shot("whole_song")
     took = export("Video MP4", 600)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/whole.mp4", timeout=120)
     info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,duration", "-of", "json", f"{OUT}/whole.mp4"], capture_output=True, text=True).stdout)["streams"]
     long = {s["codec_name"]: float(s["duration"]) for s in info}
-    assert 58 < long["h264"] < 61 and 58 < long["aac"] < 61, long
+    assert 50 < long["h264"] < 61 and abs(long["h264"] - long["aac"]) < 0.5, long
     return f"{long}, made in {took:.0f} s; memory {memory()} MB"
 
 
