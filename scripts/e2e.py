@@ -278,7 +278,9 @@ def test(fn):
         with open(f"{OUT}/FAIL_{fn.__name__}.log", "w") as f:
             log = adb("logcat", "-d", timeout=120).splitlines()
             ours = [l for l in log if re.search(r" (Kmusic|chromium|AndroidRuntime|cr_\w+) *:|ANR in", l)]
-            f.write("\n".join(ours[-300:] + ["=" * 40] + log[-1500:]))
+            # A process that the system ended leaves no crash behind, only its reason here.
+            ended = sh(f"dumpsys activity exit-info {PKG}; dumpsys meminfo {PKG}; cat /proc/meminfo") + adb("logcat", "-d", "-b", "crash", "-b", "events", timeout=120)[-60000:]
+            f.write("\n".join(ours[-300:] + ["=" * 40] + log[-1500:] + ["=" * 40, ended]))
         if find("isn't responding", exact=False):
             adb("root")
             time.sleep(2)
@@ -767,7 +769,7 @@ def song_with_cover(row):
     sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/suarauji.wav")
     step("Simpan")
     tap("Video MP4")
-    tap("Pilih file lagu")
+    scroll_to("Pilih file lagu"); tap("Pilih file lagu")
     pick_file("suarauji")
     wait("dengan suara lagunya", 40, exact=False)
     shot("youtube_sound")

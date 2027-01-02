@@ -4,8 +4,11 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      group: { description: "One emulator group, for example studio-4", type: string }
 concurrency:
-  group: ${{ github.workflow }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.sha }}-${{ inputs.group }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -62,19 +65,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { api: 35, target: google_apis, group: core }
-          - { api: 35, target: google_apis, group: sources }
-          - { api: 35, target: google_apis, group: youtube }
-          - { api: 35, target: google_apis, group: system }
-          - { api: 35, target: google_apis, group: faults }
-          - { api: 35, target: google_apis, group: studio }
-          - { api: 35, target: google_apis, group: studio-1 }
-          - { api: 35, target: google_apis, group: studio-2 }
-          - { api: 35, target: google_apis, group: studio-3 }
-          - { api: 35, target: google_apis, group: studio-4 }
-          - { api: 26, target: google_apis, group: core }
-          - { api: 26, target: google_apis, group: system }
+        # One group alone is for finding a fault; a release always needs them all.
+        api: [35]
+        group: ${{ fromJSON(inputs.group && format('["{0}"]', inputs.group) || '["core","sources","youtube","system","faults","studio","studio-1","studio-2","studio-3","studio-4"]') }}
+        target: [google_apis]
+        include: ${{ fromJSON(inputs.group && '[]' || '[{"api":26,"target":"google_apis","group":"core"},{"api":26,"target":"google_apis","group":"system"}]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
