@@ -1319,6 +1319,28 @@ def studio_lyric_look():
     return f"pink pixels: {white} in white, {small} in pink, {large} at the largest size"
 
 
+def studio_typing_many():
+    """The first line typed into an empty field, where the page below it changes as well, again and again."""
+    tab("Studio")
+    scroll_to("Pakai yang sedang diputar"); tap("Pakai yang sedang diputar")
+    wait("Pratinjau desain Video Lirik", 30)
+    step("Lirik")
+    scroll_to("Lirik bagian ini")
+    tap("Lirik bagian ini")
+    lost = []
+    for i in range(30):
+        want = f"{i % 10}1234 56789 12345 67890"
+        sh(f"input text '{want.replace(' ', '%s')}'")
+        time.sleep(0.6)
+        has = next((n[0] for n in nodes() if n[3] == "android.widget.EditText"), "")
+        if has != want:
+            lost.append(has)
+        sh("input keycombination 113 29; input keyevent KEYCODE_DEL")  # Ctrl+A
+        time.sleep(0.4)
+    assert not lost, f"letters lost in {len(lost)} of 30: {lost[:6]}"
+    return "typed 30 times, nothing lost"
+
+
 def studio_typing_again():
     tap("Lirik bagian ini" if find("Lirik bagian ini") else "Lirik")
     sh("input keycombination 113 29; input keyevent KEYCODE_DEL")  # Ctrl+A
@@ -1602,6 +1624,7 @@ GROUPS = {
     "youtube-sound": [youtube_own_file],  # by hand
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
     "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share, studio_typing, studio_lyric_look],
+    "studio-letters": [local_file, studio_typing_many],  # by hand, to look for lost letters
     "studio-typing": [local_file, studio_open, studio_typing, studio_typing_again, studio_lyric_look, studio_jpg_and_mp4, studio_live_photo],  # only by hand, to look for lost letters
     "studio-1": [local_file, studio_open, templates_1, studio_whole_song],
     "studio-2": [local_file, studio_open, templates_2],
