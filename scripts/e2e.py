@@ -248,8 +248,7 @@ def lyrics_by_tapping():
     tap("Tambah lirik")
     wait("Tempel lirik di sini")
     type_lines("Tempel lirik di sini", "Baris satu", "Baris dua")
-    if not find("Simpan"):
-        sh("input keyevent KEYCODE_BACK")
+    hide_keyboard()  # only when it is there: Back would close the editor otherwise
     tap("Simpan")
     wait("Cocokkan waktu", 10); tap("Cocokkan waktu")
     wait("Baris ini mulai"); time.sleep(2)
@@ -763,7 +762,6 @@ def song_with_cover(row):
     # No photo was chosen: cover and lyrics alone make the video.
     export("Video MP4", 220)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/lyric_video.mp4", timeout=120)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{OUT}/lyric_video.mp4", "-vf", "fps=1,scale=240:-1,tile=8x2", "-frames:v", "1", f"{OUT}/lyric_video.png"])
     # Any picture will do as the photo; around it the cover of the record has to appear.
     sh("screencap -p /sdcard/Pictures/foto.png; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/foto.png")
     time.sleep(4)
