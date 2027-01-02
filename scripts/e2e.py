@@ -96,8 +96,8 @@ def hide_keyboard():
 
 def swipe(up=0.45):
     w, h = size()
-    sh("cmd statusbar collapse")  # on a slow machine a swipe down can open it
-    sh(f"input swipe {w // 2} {int(h * 0.7)} {w // 2} {int(h * (0.7 - up))} 350")
+    sh(f"input swipe {w // 2} {int(h * 0.7)} {w // 2} {int(h * min(0.97, 0.7 - up))} 350")
+    sh("cmd statusbar collapse")  # on a slow machine a swipe down can open the notifications
     time.sleep(0.8)
 
 
@@ -690,20 +690,20 @@ def youtube_live():
     time.sleep(3)
     shot("youtube_trending")
     tap("Kembali")
-    for q in ("dewa 19 kangen", "coldplay"):
-        search(q)
-        chip("Lagu populer")
-        time.sleep(9)
-        shot("youtube_" + q.split()[0])
-        rows = [n for n in nodes() if re.fullmatch(r"Lagu \d+:\d\d", n[0])]
-        assert rows, "no songs found"
-        named = [t or d for t, d, *_ in nodes() if "youtube" in (t + d).lower()]
-        assert not named, f"the name still shows: {named}"
-        notes.append(f"{q}: {len(rows)} on screen")
-        if not notes[1:]:
-            notes.append(song_with_cover(rows[0][2]))
-            search(q)
-        chip("Semua")
+    # Searches are few per day and shared with the users of the app, so the song itself is opened by its link.
+    search("coldplay")
+    chip("Lagu populer")
+    time.sleep(9)
+    shot("youtube_search")
+    rows = [n for n in nodes() if re.fullmatch(r"Lagu \d+:\d\d", n[0])]
+    spent = find("Jatah pencarian", exact=False)
+    assert rows or spent, "no songs found"
+    named = [t or d for t, d, *_ in nodes() if "youtube" in (t + d).lower()]
+    assert not named, f"the name still shows: {named}"
+    notes.append(f"coldplay: {len(rows)} on screen" if rows else "no searches left today, and the page says so")
+    chip("Semua")
+    search("https://youtu.be/f4vc35pJPEE")  # Kangen by Dewa, from the record company
+    notes.append(song_with_cover(wait("Putar")[2]))
     return "; ".join(notes)
 
 
