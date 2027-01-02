@@ -45,6 +45,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -198,6 +204,22 @@ data class StudioState(
 
 class StudioVm(private val app: App) : ViewModel() {
     val state = MutableStateFlow(StudioState())
+    val lyricInput = TextFieldState()
+
+    init {
+        // The IME owns the edit buffer. Rendering can lag behind without feeding stale text back.
+        viewModelScope.launch {
+            snapshotFlow { lyricInput.text.toString() }.collect { value ->
+                if (value == lyricInput.text.toString() && value != state.value.words) updateLines(value)
+            }
+        }
+    }
+
+    private fun replaceInput() {
+        val words = state.value.words
+        if (words != lyricInput.text.toString()) lyricInput.setTextAndPlaceCursorAtEnd(words)
+    }
+
     private var cover: Bitmap? = null
     private var envelope: FloatArray? = null
     private var voice: Pcm? = null
@@ -298,6 +320,7 @@ class StudioVm(private val app: App) : ViewModel() {
                 ),
             )
         }
+        replaceInput()
         viewModelScope.launch {
             // A video is named after its channel; the record knows the real title and artist.
             val named = state.value.spec
@@ -375,20 +398,28 @@ class StudioVm(private val app: App) : ViewModel() {
     }
 
     /** Moves the clip through the song; timed lyrics move along. */
-    fun part(startMs: Long = state.value.spec.startMs, seconds: Int = state.value.spec.seconds, toEnd: Boolean = state.value.spec.toEnd) = state.update { old ->
-        val spec = old.spec.clip(startMs, seconds, toEnd)
-        if (old.song.timed) {
-            val lines = clipLines(old.song, spec.startMs, spec.seconds * 1000L)
-            return@update old.copy(words = lines.joinToString("\n") { it.text }, spec = spec.copy(lyrics = lines))
+    fun part(startMs: Long = state.value.spec.startMs, seconds: Int = state.value.spec.seconds, toEnd: Boolean = state.value.spec.toEnd) {
+        state.update { old ->
+            val spec = old.spec.clip(startMs, seconds, toEnd)
+            if (old.song.timed) {
+                val lines = clipLines(old.song, spec.startMs, spec.seconds * 1000L)
+                return@update old.copy(words = lines.joinToString("\n") { it.text }, spec = spec.copy(lyrics = lines))
+            }
+            // Lines nobody chose by hand grow and shrink with the clip.
+            val words = if (old.song.isNotEmpty() && old.words == old.song.fitting(old.spec.seconds)) old.song.fitting(spec.seconds) else old.words
+            old.copy(words = words, spec = spec.copy(lyrics = spread(words.sung(), spec.seconds * 1000L)))
         }
-        // Lines nobody chose by hand grow and shrink with the clip.
-        val words = if (old.song.isNotEmpty() && old.words == old.song.fitting(old.spec.seconds)) old.song.fitting(spec.seconds) else old.words
-        old.copy(words = words, spec = spec.copy(lyrics = spread(words.sung(), spec.seconds * 1000L)))
+        replaceInput()
     }
 
     private fun List<LyricLine>.fitting(seconds: Int) = take(seconds / 3).joinToString("\n") { it.text }
 
-    fun write(value: String) = state.update { old ->
+    fun write(value: String) {
+        updateLines(value)
+        replaceInput()
+    }
+
+    private fun updateLines(value: String) = state.update { old ->
         val words = value.take(8_000)
         val lines = words.sung()
         val before = old.spec.lyrics.filter { it.text.isNotEmpty() }
@@ -829,6 +860,7 @@ private fun PartSection(state: StudioState, vm: StudioVm, position: (() -> Long)
     if (position != null) TextButton({ vm.part(startMs = position()); vm.listen() }, Modifier.padding(horizontal = 8.dp)) { Text("Mulai dari yang sedang terdengar") }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LyricsSection(state: StudioState, vm: StudioVm) {
     val app = LocalContext.current.app
@@ -838,20 +870,12 @@ private fun LyricsSection(state: StudioState, vm: StudioVm) {
     Spacer(Modifier.height(12.dp))
     Toggle("Tampilkan lirik", if (spec.showLyrics) "Lirik ikut muncul di desain" else "Desain tampil tanpa lirik", spec.showLyrics) { on -> vm.edit { it.copy(showLyrics = on) } }
     if (!spec.showLyrics) return
-    // Echo edits synchronously. The collected state can still be a keystroke behind.
-    var draft by remember(vm) { mutableStateOf(state.words) }
-    LaunchedEffect(vm, state.words) {
-        // Clip changes and the line picker can replace the text outside this field.
-        draft = vm.state.value.words
-    }
     OutlinedTextField(
-        value = draft,
-        onValueChange = { value ->
-            vm.write(value)
-            draft = vm.state.value.words
-        },
+        state = vm.lyricInput,
+        inputTransformation = InputTransformation.maxLength(8_000),
+        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        label = { Text("Lirik bagian ini") }, maxLines = 6,
+        label = { Text("Lirik bagian ini") },
         supportingText = { Text(
             if (state.seeking) "Mencari lirik"
             else if (state.track != null && state.song.isEmpty() && state.words.isEmpty()) "Lirik lagu ini belum ditemukan. Ketik atau tempel sendiri"

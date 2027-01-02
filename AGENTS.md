@@ -4,7 +4,7 @@ Baca ini dulu, lalu `README.md`. Pemilik proyek berbahasa Indonesia: balas dan t
 
 ## Pekerjaan terakhir (2 Januari 2027)
 
-**Perubahan setelah 1.4.2 sedang diuji.** Tombol tutup pemutar mini, pencarian audio Studio, pratinjau otomatis dari pilihan lagu atau file, dan ekspor 1080 piksel. Periksa `studio`, `studio-1`, `studio-4` dan `youtube` sebelum rilis. Jangan menyalin audio dari sumber yang tidak mengizinkan.
+**Perubahan setelah 1.4.2 sedang diuji.** Tombol tutup pemutar mini, pencarian audio Studio, pratinjau otomatis dari pilihan lagu atau file, dan ekspor 1080 piksel. Lirik memakai TextFieldState. Pratinjau saat kembali ke tab Studio mengikuti posisi pemutar. Lagu menerima impor MP3 dari HP. Desain dan Efek menggantikan Gaya dan Tampilan. Periksa `studio`, `studio-1`, `studio-4` dan `youtube` sebelum rilis. Jangan menyalin audio dari sumber yang tidak mengizinkan.
 
 **Kmusic 1.4.2 sudah terbit** dari commit `5f362b8` (tag `v1.4.2`, versionCode 7). Semua uji lulus pada run 53289780375. Sertifikat APK rilis sama dengan 1.4.1. SHA-256 Kmusic-1.4.2.apk dari log rilis: `9bf546c24f639a4e162c99929f6ac69a271a31fe1646287b053ce2ca0a410af6`.
 
