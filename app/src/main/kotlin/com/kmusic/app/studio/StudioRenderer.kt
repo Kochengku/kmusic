@@ -359,6 +359,7 @@ class StudioRenderer(
     }
 
     private val softCovers = HashMap<Bitmap, Bitmap>()
+    private val lamps = HashMap<Bitmap, Int>()
 
     /** Albums hang in the photo; whoever is in the photo stands before them. */
     private fun Canvas.floating() {
@@ -463,7 +464,9 @@ class StudioRenderer(
             CardStyle.NEON -> {
                 shadow(r, 36f)
                 image(card.picture, r, 36f)
-                tube(r, 36f, s.accent)
+                // White does not look lit, so each album then glows in its own colour.
+                val own = lamps.getOrPut(card.picture) { ColorUtils.blendARGB(dominantColor(card.picture), Color.WHITE, 0.3f) }
+                tube(r, 36f, if (s.accent == Color.WHITE) own else s.accent, glow = true)
             }
         }
     }
@@ -907,8 +910,8 @@ class StudioRenderer(
         }
     }
 
-    private fun Canvas.tube(r: RectF, radius: Float, color: Int) {
-        if (has(Effect.GLOW)) {
+    private fun Canvas.tube(r: RectF, radius: Float, color: Int, glow: Boolean = has(Effect.GLOW)) {
+        if (glow) {
             val strength = 0.45f + 0.55f * pulse
             for (i in 1..7) {
                 line.reset(ColorUtils.setAlphaComponent(color, (34 * strength).toInt()), 6f + i * 9f)
