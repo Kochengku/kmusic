@@ -4,25 +4,19 @@ Baca ini dulu, lalu `README.md`. Pemilik proyek berbahasa Indonesia: balas dan t
 
 ## Pekerjaan terakhir (2 Januari 2027)
 
-**Tujuan: merilis 1.4.1.** Kodenya selesai dan `versionName` sudah `1.4.1`, tetapi rilis terakhir di GitHub masih 1.4.0. Tag `v1.4.1` sudah ada di commit `1e2aec6`, namun build-nya (run 53249931860) gagal di dua uji, jadi langkah rilis dilewati.
+**Kmusic 1.4.1 sudah terbit** dari commit `46ec88f`, setelah semua uji lulus (run 53267185326). Checksum cocok dan tanda tangannya sama dengan 1.4.0, jadi bisa dipasang sebagai pembaruan. Tidak ada pekerjaan rilis yang tersisa.
 
-| Uji yang gagal | Penyebab | Perbaikan |
-| --- | --- | --- |
-| `lyrics_by_tapping` (Android 8, `core`) | Bug aplikasi: editor lirik terikat ke lagu yang sedang diputar. Saat lagu habis, editor tertutup dan ketikan hilang | `ui/Lyrics.kt`: `editing` menyimpan `Track` yang sedang ditulis, bukan boolean. Ujinya sekarang mengganti lagu di tengah pengetikan |
-| `studio_whole_song` (Android 15, `studio-1`) | Kesalahan uji: ketukan di tepi kiri layar ditangkap gestur kembali Android, bukan slider | `scripts/e2e.py`: slider digeser dari tengah |
+### Calon pekerjaan 1.4.2 (belum dimulai, belum diminta pemilik)
 
-Kedua perbaikan itu terbukti di run 53255181048 (commit `fd660e8`): semua kelompok lulus kecuali `youtube`. Uji `youtube_live` gagal dua kali dengan sebab berbeda:
+- **Huruf hilang saat mengetik lirik di Studio.** Di run 53263162524, `studio-3`, "menyanyi" tersimpan sebagai "menyan"; di run 53255181048 dengan kode aplikasi yang sama teksnya utuh. Penyebabnya belum dipastikan. Dugaan: kolom "Lirik bagian ini" di `ui/Studio.kt` (`LyricsSection`) mengambil isinya dari `StateFlow`, sehingga ketikan cepat bisa tertimpa nilai lama. Bisa juga emulatornya yang lambat. Ujinya tidak memeriksa teks ini, jadi tambahkan pemeriksaan dulu.
 
-- Percobaan 1: Deezer menolak IP mesin GitHub (HTTP 403 di logcat). Gangguan luar; aplikasi memakai irama umum seperti seharusnya. Obatnya: `gh run rerun <id> --failed`, yang memakai mesin lain.
-- Percobaan 2: tombol "Pilih foto" berada di atas layar. Kesalahan uji; `scripts/e2e.py` sekarang menggulir ke atas dulu.
+Rilis berikutnya perlu persetujuan baru dari pemilik sebelum tag `v*` di-push. Naikkan `versionName` dan `versionCode`, dan tulis ulang `docs/release-notes.md`.
 
-### Yang belum selesai
+### Bila uji CI gagal
 
-1. Pastikan run "Build" untuk commit terbaru di `main` lulus semuanya: `gh run list -R Kochengku/kmusic`.
-2. Jika ada yang gagal: `gh run view <id> --log-failed`, lalu unduh artefak `e2e-<api>-<kelompok>`. Isinya tangkapan layar dan logcat saat gagal. Ulangi satu kelompok saja dengan `gh workflow run build.yml -f group=studio-1` (selalu Android 15; Android 8 hanya ikut saat semua kelompok jalan).
-3. Jika semua lulus, pindahkan tag `v1.4.1` ke commit itu dan push. Ini menerbitkan rilis publik. Pemilik sudah menyetujuinya untuk 1.4.1 pada 2 Januari 2027, **dengan syarat semua uji lulus**. Rilis berikutnya perlu persetujuan baru.
-   `git tag -f -a v1.4.1 -m "Kmusic 1.4.1" <commit> && git push -f origin v1.4.1`
-4. Periksa hasilnya dengan `gh release view v1.4.1`, lalu perbarui bagian ini.
+- Lihat `gh run view <id> --log-failed`, lalu unduh artefak `e2e-<api>-<kelompok>`: isinya tangkapan layar dan logcat saat gagal.
+- Ulangi satu kelompok dengan `gh workflow run build.yml -f group=studio-1` (selalu Android 15; Android 8 hanya ikut saat semua kelompok jalan).
+- `youtube_live` gagal di "Lagu dikenali" dan logcat berisi HTTP 403 dari `api.deezer.com`: Deezer menolak IP mesin GitHub. Jalankan `gh run rerun <id> --failed` untuk mendapat mesin lain.
 
 ## Cara kerja
 
