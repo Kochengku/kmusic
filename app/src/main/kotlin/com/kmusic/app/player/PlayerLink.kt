@@ -87,7 +87,7 @@ class PlayerLink(private val context: Context) {
     fun jump(index: Int) = use { seekToDefaultPosition(index); if (playbackState == Player.STATE_IDLE) prepare(); play() }
     fun move(from: Int, to: Int) = use { if (to in 0 until mediaItemCount) moveMediaItem(from, to) }
     fun remove(index: Int) = use { removeMediaItem(index) }
-    fun clear() = use { clearMediaItems() }
+    fun clear() = use { pause(); stop(); clearMediaItems() }
     fun toggleShuffle() = use { shuffleModeEnabled = !shuffleModeEnabled }
     fun cycleRepeat() = use {
         repeatMode = when (repeatMode) {

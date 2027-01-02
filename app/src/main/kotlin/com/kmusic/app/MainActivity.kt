@@ -396,6 +396,7 @@ private fun MiniPlayer(state: PlayerState, track: Track, link: PlayerLink, cover
         }
         IconButton(link::toggle, Modifier.size(48.dp)) { PlayGlyph(state.playing, LocalContentColor.current, 30.dp) }
         Tap(R.drawable.ic_skip_next_fill, "Berikutnya", onClick = link::next)
+        Tap(R.drawable.ic_close, "Tutup pemutar mini", size = 20.dp, onClick = link::clear)
     }
 }
 

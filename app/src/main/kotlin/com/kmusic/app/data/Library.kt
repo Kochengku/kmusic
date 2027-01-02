@@ -70,13 +70,35 @@ class Library(private val context: Context, val http: Http, val dao: MusicDao, p
         elsewhere(track, "${track.title} ${track.artist}").firstOrNull { it.matchKey() == track.matchKey() }
     }
 
-    /** The same recording where its sound may go into a video: a file on this phone first, then a free licence. */
-    suspend fun soundFor(track: Track): Track? = dao.local().first().firstOrNull { it.canSoundLike(track) }
-        ?: songAsks(track).firstOrNull()?.let { ask -> elsewhere(track, ask).firstOrNull { it.canSoundLike(track) } }
+    /** Try each match until one actually decodes. Local file names stay on the phone. */
+    suspend fun soundFor(track: Track, usable: suspend (Track) -> Boolean): Track? {
+        val tried = mutableSetOf(track.key)
+        suspend fun match(candidates: List<Track>, song: Track): Track? {
+            for (candidate in candidates) {
+                if (candidate.canSoundLike(song) && tried.add(candidate.key) && usable(candidate)) return candidate
+            }
+            return null
+        }
+        val local = dao.local().first()
+        match(local, track)?.let { return it }
+        if (track.source == Source.LOCAL) return null
+        val record = attempt { release(track) }.getOrNull()
+        val song = if (record != null && record.durationMs > 0) track.copy(
+            title = record.title, artist = record.artist, durationMs = record.durationMs,
+        ) else track
+        if (song != track) match(local, song)?.let { return it }
+        for (ask in (songAsks(song) + songAsks(track)).distinct().take(3)) {
+            val hits = elsewhere(track, ask, forVideo = true)
+            match(hits, song)?.let { return it }
+            if (song != track) match(hits, track)?.let { return it }
+        }
+        return null
+    }
 
-    private suspend fun elsewhere(track: Track, ask: String): List<Track> = coroutineScope {
+    private suspend fun elsewhere(track: Track, ask: String, forVideo: Boolean = false): List<Track> = coroutineScope {
         // Openverse is left out: its few daily searches belong to the user.
-        val others = searchable(settings.flow.first()) - track.source - Source.OPENVERSE
+        val sources = searchable(settings.flow.first()) - Source.OPENVERSE
+        val others = if (forVideo) sources - Source.AUDIUS else sources - track.source
         others.map { source ->
             async { withTimeoutOrNull(10_000) { attempt { search(source, ask, 0).tracks }.getOrNull() }.orEmpty() }
         }.awaitAll().flatten()

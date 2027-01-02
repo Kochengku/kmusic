@@ -804,14 +804,14 @@ def song_with_cover(row):
     wait("dengan suara lagunya", 40, exact=False)
     shot("youtube_sound")
     for _ in range(8):
-        if find("Dengarkan dengan lagunya"):
+        if find("Hentikan lagu"):
             break
         swipe(-0.2)
-    tap("Dengarkan dengan lagunya")
+    wait("Hentikan lagu")
     time.sleep(4)
     assert session()[0] == 3, "the preview is silent"
     tap("Hentikan lagu")
-    export("Video MP4", 220)
+    export("Video MP4", 420)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/lyric_video.mp4", timeout=120)
     assert b"mp4a" in open(f"{OUT}/lyric_video.mp4", "rb").read(), "the video has no sound"
     # Any picture will do as the photo; around it the cover of the record has to appear.
@@ -1133,6 +1133,13 @@ def pick_file(name, attempts=3):
             break
 
 
+def dismiss_mini_player():
+    tap("Tutup pemutar mini")
+    time.sleep(2)
+    assert not find("Tutup pemutar mini") and session()[0] != 3, "mini player did not stop"
+    return "mini player closed and playback stopped"
+
+
 def local_file():
     note = play_file("ketukan.mp3", "Ketukan Uji")
     return note + ("; made louder" if "Louder by" in sh("logcat -d -s Kmusic") else "; not made louder")
@@ -1284,7 +1291,7 @@ def studio_whole_song():
     time.sleep(10)
     assert any(re.match(r"0:0\d sampai 1:00", n[0]) for n in nodes()), [n[0] for n in nodes()][:30]
     shot("whole_song")
-    took = export("Video MP4", 600)
+    took = export("Video MP4", 960)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/whole.mp4", timeout=120)
     info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,duration", "-of", "json", f"{OUT}/whole.mp4"], capture_output=True, text=True).stdout)["streams"]
     long = {s["codec_name"]: float(s["duration"]) for s in info}
@@ -1361,14 +1368,14 @@ def export(kind, seconds=30):
 
 def studio_jpg_and_mp4():
     export("JPG")
-    took = export("Video MP4", 220)
+    took = export("Video MP4", 420)
     shot("exported")
     path = sorted(saved_files("Video MP4"))[-1]
     adb("pull", path, f"{OUT}/video.mp4", timeout=120)
     info = json.loads(subprocess.run(
         ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,nb_read_frames,duration", "-of", "json", f"{OUT}/video.mp4"],
         capture_output=True, text=True).stdout)["streams"][0]
-    assert info["codec_name"] == "h264" and info["width"] == 720 and int(info["nb_read_frames"]) >= 440, info
+    assert info["codec_name"] == "h264" and (info["width"], info["height"]) == (1080, 1920) and int(info["nb_read_frames"]) >= 440, info
     assert 14.5 < float(info["duration"]) < 15.5, info
     heard = subprocess.run(["ffmpeg", "-i", f"{OUT}/video.mp4", "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
     loud = re.search(r"max_volume: (-?[\d.]+) dB", heard)
@@ -1449,7 +1456,7 @@ def studio_floating():
     assert max(used) < 450 and used[-1] - used[0] < 80, f"memory grows: {used} MB"
     export("PNG")
     adb("pull", sorted(saved_files("PNG"))[-1], f"{OUT}/floating_still.png", timeout=120)
-    export("Video MP4", 260)
+    export("Video MP4", 480)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/floating.mp4", timeout=120)
     return f"three albums found, beat off, person in front, saved as PNG and MP4; memory {used} MB"
 
@@ -1495,6 +1502,7 @@ def studio_live_photo():
     assert re.search(r"MotionPhoto\s*: 1", tags) and "Samsung" in tags, tags[-1500:]
     info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration", "-of", "json", f"{OUT}/live.mp4"], capture_output=True, text=True).stdout)["streams"]
     video = next(s for s in info if s["codec_name"] == "h264")
+    assert video["width"] == 1080 and video["height"] in (1080, 1920), video
     assert 2.8 < float(video["duration"]) < 3.2, info
     assert any(s["codec_name"] == "aac" for s in info), f"no sound: {info}"
     return f"{len(data) // 1024} KB, {video['width']}x{video['height']}, {float(video['duration']):.1f} s with sound, in {took:.0f} s"
@@ -1518,7 +1526,7 @@ GROUPS = {
                slow_network, offline, comes_back_online],
     "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
-    "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share],
+    "studio": [local_ogg, dismiss_mini_player, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share],
     "studio-1": [local_file, studio_open, templates_1, studio_whole_song],
     "studio-2": [local_file, studio_open, templates_2],
     "studio-3": [local_file, studio_themes],

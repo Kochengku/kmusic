@@ -56,14 +56,14 @@ suspend fun exportImage(renderer: StudioRenderer, spec: StudioSpec, seconds: Flo
     }
 
 /** A whole song would become too big to send with the quality of a short clip. */
-fun videoBits(seconds: Int) = if (seconds > 60) 3_500_000 else 6_000_000
+fun videoBits(seconds: Int) = if (seconds > 60) 6_000_000 else 10_000_000
 
-/** One loop at 720p, or [seconds] of it beginning at [from], with the sound of its part of the song when there is any. Frames are drawn by the GPU straight into the hardware encoder. */
+/** One loop at the full design resolution, or [seconds] of it beginning at [from], with the sound of its part of the song when there is any. Frames are drawn by the GPU straight into the hardware encoder. */
 suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, sound: Sound?, out: File, from: Float = 0f, seconds: Int = spec.seconds, onProgress: (Float) -> Unit) =
     withContext(Dispatchers.Default) {
         val frames = seconds * FPS
-        val w = 720
-        val h = spec.shape.height * w / spec.shape.width
+        val w = spec.shape.width
+        val h = spec.shape.height
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, videoBits(seconds))
@@ -140,7 +140,7 @@ suspend fun exportLive(renderer: StudioRenderer, spec: StudioSpec, voice: Pcm?, 
     val from = (still - LIVE_SECONDS / 2f).coerceIn(0f, (spec.seconds - LIVE_SECONDS).toFloat())
     val clip = File(out.path + ".mp4")
     try {
-        exportVideo(renderer, spec, voice?.cut(from, LIVE_SECONDS)?.toAac(), clip, from, LIVE_SECONDS, onProgress)
+        exportVideo(renderer, spec, voice?.let { requireNotNull(it.cut(from, LIVE_SECONDS)) { "Bagian foto ini tidak memiliki audio" }.toAac() }, clip, from, LIVE_SECONDS, onProgress)
         exportImage(renderer, spec, still, Format.JPG, out)
         out.writeBytes(livePhoto(out.readBytes(), clip.readBytes(), ((still - from) * 1_000_000).toLong()))
     } finally {

@@ -201,8 +201,8 @@ class StudioVm(private val app: App) : ViewModel() {
     private var envelope: FloatArray? = null
     private var voice: Pcm? = null
     private var people: People? = null
-    /** The same song in a source that lets its sound be used, looked for once per song. */
-    private var twin: Pair<Track, Track?>? = null
+    /** Cache only a successful match. A failed lookup may succeed on retry. */
+    private var twin: Pair<Track, Track>? = null
     private var listening: Job? = null
     private var export: Job? = null
     private var drawn = 0
@@ -284,6 +284,7 @@ class StudioVm(private val app: App) : ViewModel() {
     }
 
     fun choose(track: Track) {
+        twin = null
         cover = null
         state.update {
             it.copy(
@@ -320,16 +321,25 @@ class StudioVm(private val app: App) : ViewModel() {
             val file = state.value.sound
             suspend fun part(from: Track, startMs: Long, seconds: Int = spec.seconds) = withTimeoutOrNull(25_000L + seconds * 200L) { attempt { loadPart(app, from, startMs, seconds) }.getOrNull() }
             fun at(url: String) = track.copy(streamUrl = url, lowUrl = "")
-            val from = when {
-                file != null -> at(file.toString()).copy(key = "LOCAL:$file", source = Source.LOCAL)
-                track.soundAllowed -> track
-                else -> (twin?.takeIf { it.first == track } ?: (track to attempt { app.library.soundFor(track) }.getOrNull()).also { twin = it }).second
+            var decoded: Pcm? = null
+            suspend fun usable(candidate: Track): Boolean {
+                if (!candidate.soundAllowed) return false
+                decoded = part(candidate.copy(lowUrl = ""), spec.startMs)
+                if (decoded == null && candidate.lowUrl.isNotEmpty()) decoded = part(candidate, spec.startMs)
+                return decoded != null
             }
-            val real = part(from ?: track, spec.startMs)
+            val cached = twin?.takeIf { it.first == track }?.second
+            val from = when {
+                file != null -> at(file.toString()).copy(key = "LOCAL:$file", source = Source.LOCAL).takeIf { usable(it) }
+                usable(track) -> track
+                cached != null && usable(cached) -> cached
+                else -> attempt { app.library.soundFor(track, ::usable) }.getOrNull()?.also { twin = track to it }
+            }
+            val real = decoded.takeIf { from != null }
             if (file != null && real == null) app.messages.emit("Bagian ini tidak terbaca dari file itu. Pilih file atau bagian lain")
             envelope = real?.envelope()
             var beat = if (envelope != null) Beat.REAL else if (track.bpm > 0) Beat.TEMPO else Beat.SOFT
-            if (real == null) attempt { app.library.release(track) }.getOrNull()?.preview?.let { url ->
+            if (real == null && file == null) attempt { app.library.release(track) }.getOrNull()?.preview?.let { url ->
                 envelope = part(at(url), 5_000, minOf(spec.seconds, 25))?.envelope()
                 if (envelope != null) beat = Beat.SAMPLE
             }
@@ -393,13 +403,18 @@ class StudioVm(private val app: App) : ViewModel() {
         val now = state.value
         val photo = picture ?: return
         if (now.exporting != null) return
+        val audio = voice
+        if (format.moves && now.track != null && audio == null) {
+            app.messages.tryEmit("Tunggu suara siap atau pilih file lagu")
+            return
+        }
         export = viewModelScope.launch {
             state.update { it.copy(exporting = 0f) }
             val file = File(app.cacheDir, "studio").apply { mkdirs() }.resolve("Kmusic_${System.currentTimeMillis()}.${format.ext}")
             attempt {
                 val renderer = renderer(photo)
-                if (format == Format.MP4) exportVideo(renderer, now.spec, withContext(Dispatchers.Default) { voice?.toAac() }, file) { p -> state.update { it.copy(exporting = p) } }
-                else if (format == Format.LIVE) exportLive(renderer, now.spec, voice, file) { p -> state.update { it.copy(exporting = p) } }
+                if (format == Format.MP4) exportVideo(renderer, now.spec, withContext(Dispatchers.Default) { audio?.toAac() }, file) { p -> state.update { it.copy(exporting = p) } }
+                else if (format == Format.LIVE) exportLive(renderer, now.spec, audio, file) { p -> state.update { it.copy(exporting = p) } }
                 else exportImage(renderer, now.spec, now.spec.stillAt(), format, file)
                 done(file)
             }.onFailure {
@@ -441,11 +456,37 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
     LaunchedEffect(sent) { sent?.let { vm.choose(it); app.forStudio.value = null } }
     var moving by remember(calm) { mutableStateOf(!calm && Global.getFloat(context.contentResolver, Global.ANIMATOR_DURATION_SCALE, 1f) > 0f) }
     // The design and the real song run together: the song repeats the chosen part and the picture follows its position.
+    var previewSelection by remember { mutableStateOf(false) }
     val heardSong = state.from ?: state.track
     var together by remember(heardSong?.key) { mutableStateOf(false) }
     val heard = playing != null && playing.key == heardSong?.key
     val position = { if (video != null) app.videos.position.toLong() else link.position }
     fun goTo(ms: Long) { if (video != null) app.videos.wish = ms.toInt() else link.seek(ms) }
+    fun startPreview(song: Track) {
+        moving = true
+        if (!heard) {
+            if (song.source != Source.YOUTUBE) app.videos.close()
+            link.play(listOf(song))
+            if (song.source != Source.YOUTUBE) link.seek(spec.startMs)
+            app.videos.open = false
+        } else {
+            goTo(spec.startMs)
+            if (video == null && !link.state.value.playing) link.toggle()
+        }
+        together = true
+    }
+    LaunchedEffect(previewSelection, state.beat, heardSong, state.sound) {
+        if (previewSelection && state.beat != Beat.LISTENING && state.track == vm.state.value.track && state.sound == vm.state.value.sound && vm.state.value.beat != Beat.LISTENING && heardSong != null) {
+            previewSelection = false
+            if (state.voiced) startPreview(heardSong)
+        }
+    }
+    LaunchedEffect(together, heard) {
+        if (together && !heard) {
+            delay(1200)
+            together = false
+        }
+    }
     LaunchedEffect(together && heard, spec.startMs, spec.seconds) {
         if (!together || !heard) return@LaunchedEffect
         delay(400) // the slider may still be moving
@@ -456,7 +497,7 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
         }
     }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let(vm::open) }
-    val sounds = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::hear) }
+    val sounds = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.hear(it); previewSelection = true } }
     val pick = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
 
     Column(Modifier.fillMaxSize().padding(sideInsets()).verticalScroll(rememberScrollState()).padding(screenPadding())) {
@@ -496,13 +537,10 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
         val song = heardSong
         if (renderer != null && song != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             OutlinedButton({
-                if (together) { if (video != null) app.videos.wish = HOLD else link.pause() }
-                else {
-                    moving = true
-                    if (!heard) { link.play(listOf(song)); app.videos.open = false }
-                    else { goTo(spec.startMs); if (video == null && !link.state.value.playing) link.toggle() }
-                }
-                together = !together
+                if (together) {
+                    if (video != null) app.videos.wish = HOLD else link.pause()
+                    together = false
+                } else startPreview(song)
             }) { Text(if (together) "Hentikan lagu" else "Dengarkan dengan lagunya") }
         }
 
@@ -519,13 +557,14 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
             if (state.track != null && state.beat != Beat.LISTENING && (!state.voiced || state.from != null)) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text(
                     if (state.sound != null && state.voiced) "Pratinjau dan video memakai suara dari file pilihanmu, mulai dari bagian lagu yang sama."
-                    else if (state.from != null) "Pratinjau dan video memakai rekaman yang sama dari ${state.from?.source?.label}, karena sumber lagu ini tidak mengizinkan suaranya disalin."
-                    else "Sumber lagu ini tidak mengizinkan suaranya disalin, jadi videonya tersimpan tanpa suara. Pilih file lagunya dari HP, atau tambahkan lagu resminya di TikTok atau Instagram mulai ${formatDuration(spec.startMs)}.",
+                    else if (state.from != null) "Pratinjau dan video memakai rekaman dari ${state.from?.source?.label}."
+                    else "Audio untuk bagian ini belum ditemukan. Coba cari lagi atau pilih file lagu dari HP.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row {
                     TextButton({ sounds.launch(arrayOf("audio/*", "application/ogg")) }) { Text(if (state.sound == null) "Pilih file suara" else "Ganti file suara") }
                     if (state.sound != null) TextButton({ vm.hear(null) }) { Text("Lepas file suara") }
+                    else if (!state.voiced) TextButton({ vm.listen(); previewSelection = true }) { Text("Cari lagi") }
                 }
             }
             OutlinedTextField(
@@ -611,7 +650,7 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
         if (searching && !busy && hits.isEmpty()) Notice(R.drawable.ic_search, "Lagu tidak ditemukan", videos.error ?: "Coba judul dan nama artisnya saja.")
         if (!searching && all.isEmpty()) Notice(R.drawable.ic_search, "Cari lagunya", "Lagu yang pernah kamu putar atau sukai juga muncul di sini.")
         LazyColumn {
-            items(if (searching) hits else all, { it.key }) { t -> TrackRow(t, trailing = {}) { vm.choose(t); choosing = false } }
+            items(if (searching) hits else all, { it.key }) { t -> TrackRow(t, trailing = {}) { vm.choose(t); previewSelection = true; choosing = false } }
             item { Spacer(Modifier.navigationBarsPadding().height(16.dp)) }
         }
     }
@@ -913,13 +952,19 @@ private fun ExportSection(state: StudioState, vm: StudioVm, onSound: () -> Unit)
     val context = LocalContext.current
     val app = context.app
     var format by rememberSaveable { mutableStateOf(Format.MP4) }
+    val needsAudio = format.moves && state.track != null && !state.voiced
     // Android 8 and 9 have no permission-free gallery; there the user picks the place.
     val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.saveTo(uri, format)
     }
     SectionTitle(
         "Simpan",
-        if (format.moves) (if (format == Format.LIVE) "Foto bergerak $LIVE_SECONDS detik" else "Video ${if (state.spec.seconds < 60) "${state.spec.seconds} detik" else formatDuration(state.spec.seconds * 1000L)}") + if (state.voiced) " dengan suara lagunya" else " tanpa suara"
+        if (format.moves) (if (format == Format.LIVE) "Foto bergerak $LIVE_SECONDS detik" else "Video ${state.spec.shape.width} × ${state.spec.shape.height} • ${if (state.spec.seconds < 60) "${state.spec.seconds} detik" else formatDuration(state.spec.seconds * 1000L)}") + when {
+            state.voiced -> " dengan suara lagunya"
+            state.beat == Beat.LISTENING -> " • Mencari audio"
+            needsAudio -> " • Pilih audio"
+            else -> " tanpa suara"
+        }
         else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}",
     )
     Chips(Format.entries, format, { it.label }) { format = it }
@@ -928,9 +973,12 @@ private fun ExportSection(state: StudioState, vm: StudioVm, onSound: () -> Unit)
         "Tersimpan sebagai satu foto yang bergerak saat ditekan, dalam format foto bergerak Android. Untuk iPhone, kirim lewat Google Foto lalu simpan dari sana.",
         Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (format.moves && !state.voiced && state.track != null && state.beat != Beat.LISTENING) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text("Suara lagu ini tidak boleh disalin, dan rekaman yang sama belum ditemukan di sumber lain. Pilih file lagunya dari HP supaya hasilnya bersuara.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onSound) { Text("Pilih file lagu") }
+    if (needsAudio) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text(if (state.beat == Beat.LISTENING) "Mencari rekaman yang bisa dipakai. Kamu juga bisa langsung memilih file lagu." else "Audio belum tersedia. Pilih file lagu atau cari lagi sebelum menyimpan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row {
+            TextButton(onSound) { Text("Pilih file lagu") }
+            if (state.beat != Beat.LISTENING) TextButton({ vm.hear(null) }) { Text("Cari lagi") }
+        }
     }
     if (format == Format.MP4 && state.spec.seconds > 60) Text(
         "Video sepanjang ini sekitar ${(videoBits(state.spec.seconds) / 8 + 20_000L) * state.spec.seconds / 1_000_000} MB dan butuh beberapa menit. Biarkan Kmusic terbuka sampai selesai.",
@@ -952,7 +1000,7 @@ private fun ExportSection(state: StudioState, vm: StudioVm, onSound: () -> Unit)
                 saveToGallery(app, file, format)
                 app.messages.emit("Tersimpan di galeri, folder Kmusic")
             } else place.launch("Kmusic.${format.ext}")
-        }) { Text("Simpan ke galeri") }
+        }, enabled = !needsAudio) { Text("Simpan ke galeri") }
         OutlinedButton({
             vm.export(format) { file ->
                 if (!app.visible.value) return@export app.messages.emit("File siap. Tekan Bagikan sekali lagi")
@@ -961,6 +1009,6 @@ private fun ExportSection(state: StudioState, vm: StudioVm, onSound: () -> Unit)
                 send.clipData = android.content.ClipData.newRawUri(null, uri)
                 context.startActivity(Intent.createChooser(send, "Bagikan ke"))
             }
-        }) { Glyph(R.drawable.ic_share, null, size = 18.dp); Spacer(Modifier.width(8.dp)); Text("Bagikan") }
+        }, enabled = !needsAudio) { Glyph(R.drawable.ic_share, null, size = 18.dp); Spacer(Modifier.width(8.dp)); Text("Bagikan") }
     }
 }
