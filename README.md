@@ -31,7 +31,8 @@ Yang sengaja tidak bisa dilakukan:
 
 - **YouTube berhenti saat layar mati.** Aturan YouTube melarang pemutaran yang tidak terlihat. Saat keluar dari aplikasi, videonya pindah ke jendela kecil Android.
 - **Iklan YouTube tetap terlihat.** Foto sampul menyingkir saat lagu tidak berjalan, misalnya ketika ada iklan atau pertanyaan dari YouTube. Catatan untuk yang membangun sendiri: menutup pemutar dengan sampul dan menghapus ikonnya tidak sesuai aturan YouTube API, jadi kuncinya bisa dicabut.
-- **Suara lagu YouTube tidak masuk ke video Studio.** Pilih file lagunya dari HP supaya videonya bersuara.
+- **Editor Studio.** Di Lagu, pilih “Impor MP3 atau audio dari HP” dari daftar lagu atau tekan “Pakai MP3 dari HP” untuk mengganti audio tanpa mengubah desain. Geser waktu mulai dan pilih panjang klip. Lirik mengatur teks, huruf, warna, ukuran dan posisi. Desain mengatur bingkai dan tema. Efek mengatur filter dan gerakan. Simpan menentukan format keluaran.
+- **Audio Studio.** Untuk lagu YouTube, Studio mencari rekaman yang cocok di file lokal dan sumber yang mengizinkan penggunaan audio. Kalau belum ketemu, tekan “Cari lagi” atau pilih file milikmu. Studio tidak menyalin audio YouTube. Video dengan lagu hanya bisa disimpan setelah audio siap. MP4 dan klip Foto Live memakai resolusi 1080 × 1920 atau 1080 × 1080.
 - **Lagu label besar hanya lewat YouTube.** Sumber musik bebas memang tidak memilikinya.
 - **Internet Archive hanya menampilkan netlabel berlisensi.** Bagian unggahan umumnya berisi banyak lagu tanpa izin.
 - **Lagu berlisensi tanpa turunan (ND) dan unggahan Audius tidak disalin ke video Studio.** Lisensinya tidak mengizinkan.

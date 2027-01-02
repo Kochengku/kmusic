@@ -13,6 +13,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.kmusic.app.data.Track
 import com.kmusic.app.data.isPlayableUrl
 import kotlin.random.Random
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** The screens' connection to [PlaybackService]. Open only while the app is on display. */
 class PlayerLink(private val context: Context) {
@@ -20,23 +22,28 @@ class PlayerLink(private val context: Context) {
     val state = watcher.state
     private var pending: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+    private val connected = MutableStateFlow(false)
+    val ready = connected.asStateFlow()
 
     fun connect() {
         if (pending != null) return
         val future = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).buildAsync()
         pending = future
         future.addListener({
-            if (!future.isCancelled) runCatching { future.get() }.getOrNull()?.let {
+            if (pending === future && !future.isCancelled) runCatching { future.get() }.getOrNull()?.let {
                 controller = it
                 watcher.attach(it)
+                connected.value = true
             }
         }, ContextCompat.getMainExecutor(context))
     }
 
     fun disconnect() {
-        pending?.let(MediaController::releaseFuture)
+        connected.value = false
+        val old = pending
         pending = null
         controller = null
+        old?.let(MediaController::releaseFuture)
     }
 
     val position: Long get() = controller?.currentPosition ?: 0
@@ -87,7 +94,7 @@ class PlayerLink(private val context: Context) {
     fun jump(index: Int) = use { seekToDefaultPosition(index); if (playbackState == Player.STATE_IDLE) prepare(); play() }
     fun move(from: Int, to: Int) = use { if (to in 0 until mediaItemCount) moveMediaItem(from, to) }
     fun remove(index: Int) = use { removeMediaItem(index) }
-    fun clear() = use { clearMediaItems() }
+    fun clear() = use { pause(); stop(); clearMediaItems() }
     fun toggleShuffle() = use { shuffleModeEnabled = !shuffleModeEnabled }
     fun cycleRepeat() = use {
         repeatMode = when (repeatMode) {

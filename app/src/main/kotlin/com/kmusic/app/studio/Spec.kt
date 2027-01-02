@@ -57,7 +57,7 @@ enum class Theme(val label: String, val panel: Long, val ink: Long, val shade: L
 enum class Kind(val label: String) { LYRIC("Video lirik"), ALBUMS("Album melayang"), PHOTO("Foto dan lagu") }
 
 enum class Template(val label: String, val kind: Kind, val font: StudioFont, val accent: Int, val effects: Set<Effect>) {
-    LYRIC_VIDEO("Video Lirik", Kind.LYRIC, StudioFont.ROUND, 0xFFFFFFFF.toInt(), setOf(Effect.TILT, Effect.GRADIENT, Effect.PULSE)),
+    LYRIC_VIDEO("Video Lirik", Kind.LYRIC, StudioFont.ROUND, 0xFFFFFFFF.toInt(), setOf(Effect.GRADIENT, Effect.PULSE)),
     FLOATING("Kartu Melayang", Kind.ALBUMS, StudioFont.JAKARTA, 0xFFFFFFFF.toInt(), setOf(Effect.PULSE)),
     AROUND("3D Dikelilingi Album", Kind.ALBUMS, StudioFont.JAKARTA, 0xFFF2B84B.toInt(), setOf(Effect.TILT, Effect.PARALLAX, Effect.PULSE)),
     PLAYER("Spotify Inspired", Kind.PHOTO, StudioFont.JAKARTA, 0xFF5BD68A.toInt(), setOf(Effect.GRADIENT, Effect.PULSE)),
@@ -146,6 +146,9 @@ data class StudioSpec(
     val lyrics: List<LyricLine> = emptyList(),
     val showLyrics: Boolean = true,
     val lyricStyle: LyricStyle = LyricStyle.LINE,
+    val lyricFont: StudioFont = StudioFont.ROUND,
+    val lyricScale: Float = 1f,
+    val lyricColor: Int = 0xFFFFFFFF.toInt(),
     val lyricY: Float = 0.5f, // 0..1 of the page height
     val look: Look = Look.NONE,
     /** Whether the people of the photo stand in front of the albums. */
@@ -157,6 +160,10 @@ data class StudioSpec(
     val cardStyle: CardStyle = CardStyle.PLAYER,
     val motion: Motion = Motion.BOB,
 ) {
+    /** The renderer uses clip time; the player reports time from the start of the recording. */
+    fun previewSeconds(positionMs: Long): Float =
+        ((positionMs - startMs) / 1000f).coerceIn(0f, seconds - 0.01f)
+
     fun clip(start: Long, length: Int, end: Boolean): StudioSpec {
         val from = start.coerceIn(0, (durationMs - if (end) 5_000L else length * 1000L).coerceAtLeast(0))
         return copy(startMs = from, seconds = if (end) ((durationMs - from) / 1000).toInt().coerceIn(5, MAX_SECONDS) else length, toEnd = end)

@@ -804,14 +804,14 @@ def song_with_cover(row):
     wait("dengan suara lagunya", 40, exact=False)
     shot("youtube_sound")
     for _ in range(8):
-        if find("Dengarkan dengan lagunya"):
+        if find("Hentikan lagu"):
             break
         swipe(-0.2)
-    tap("Dengarkan dengan lagunya")
+    wait("Hentikan lagu")
     time.sleep(4)
     assert session()[0] == 3, "the preview is silent"
     tap("Hentikan lagu")
-    export("Video MP4", 220)
+    export("Video MP4", 420)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/lyric_video.mp4", timeout=120)
     assert b"mp4a" in open(f"{OUT}/lyric_video.mp4", "rb").read(), "the video has no sound"
     # Any picture will do as the photo; around it the cover of the record has to appear.
@@ -1133,6 +1133,13 @@ def pick_file(name, attempts=3):
             break
 
 
+def dismiss_mini_player():
+    tap("Tutup pemutar mini")
+    time.sleep(2)
+    assert not find("Tutup pemutar mini") and session()[0] != 3, "mini player did not stop"
+    return "mini player closed and playback stopped"
+
+
 def local_file():
     note = play_file("ketukan.mp3", "Ketukan Uji")
     return note + ("; made louder" if "Louder by" in sh("logcat -d -s Kmusic") else "; not made louder")
@@ -1231,7 +1238,10 @@ def studio_lyrics():
     step("Lirik")
     enter_clip_lyrics("Malam ini kita menyanyi", "Sampai pagi datang")
     scroll_to("Karaoke"); tap("Karaoke")
-    step("Tampilan")
+    scroll_to("Ukuran huruf")
+    scroll_to("Lirik Kunyit"); tap("Lirik Kunyit")
+    wait("Lirik Kunyit, dipilih")
+    step("Efek")
     scroll_to("Hitam putih"); tap("Hitam putih")
     show_preview()
     shot("studio_lyrics")
@@ -1242,7 +1252,7 @@ def studio_lyrics():
     assert not find("Karaoke"), "lyrics are off but their styles are still there"
     show_preview()
     shot("studio_without_lyrics")
-    step("Tampilan")
+    step("Efek")
     scroll_to("Asli"); tap("Asli")
     return "typed lines are on the picture and can be switched off"
 
@@ -1277,14 +1287,14 @@ def studio_whole_song():
     tap("Sampai lagu selesai")
     wait("sampai 1:00", 10, exact=False)
     # The song is a little over a minute, so the clip began half a minute in; the slider takes it to the front.
-    b = wait("Mulai bagian lagu")[2]
+    b = scroll_to("Mulai bagian lagu")[2]
     # A drag from the middle: near the edge Android takes the touch for its back gesture.
     y = (b[1] + b[3]) // 2
     sh(f"input swipe {(b[0] + b[2]) // 2} {y} 8 {y} 800")
     time.sleep(10)
-    assert any(re.match(r"0:0\d sampai 1:00", n[0]) for n in nodes()), [n[0] for n in nodes()][:30]
+    assert any(re.match(r"0:0\d sampai 1:00", n[0]) for n in nodes()), [n[0] for n in nodes() if n[0]][:50]
     shot("whole_song")
-    took = export("Video MP4", 600)
+    took = export("Video MP4", 960)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/whole.mp4", timeout=120)
     info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,duration", "-of", "json", f"{OUT}/whole.mp4"], capture_output=True, text=True).stdout)["streams"]
     long = {s["codec_name"]: float(s["duration"]) for s in info}
@@ -1304,12 +1314,22 @@ def studio_themes():
     shot("studio_together")
     tap("Hentikan lagu")
     step("Lagu")
-    scroll_to("Judul lagu")
+    scroll_to("Ganti lagu")
     wait("Bergerak mengikuti lagu asli", 40)
     step("Lirik")
     enter_clip_lyrics("Malam ini kita menyanyi", "Sampai pagi datang", "Jangan pulang dulu")
+    show_preview()
+    scroll_to("Dengarkan dengan lagunya"); tap("Dengarkan dengan lagunya")
+    wait("Hentikan lagu")
+    tab("Koleksi")
+    time.sleep(2)
+    tab("Studio")
+    wait("Hentikan lagu")
+    assert session()[0] == 3, "leaving Studio lost the preview"
+    shot("lyrics_after_return")
+    tap("Hentikan lagu")
     made = save_templates(["Kartu Lirik"])
-    step("Gaya")
+    step("Desain")
     tap("Video Lirik")
     return made + "; " + save_templates(["Senja", "Kaca Bening", "Warna Album", "Hitam Pekat", "Putih Bersih", "Neon", "Kaset Retro", "Merah Muda", "Hutan", "Laut", "Kopi Pagi", "Panggung Merah"], "Tema")
 
@@ -1318,7 +1338,7 @@ def save_templates(names, head="Bingkai"):
     w, h = size()
     made = 0
     for name in names:
-        step("Gaya")
+        step("Desain")
         for _ in range(20):
             n = find(head)
             if n and n[2][3] < h * 0.72:
@@ -1361,14 +1381,14 @@ def export(kind, seconds=30):
 
 def studio_jpg_and_mp4():
     export("JPG")
-    took = export("Video MP4", 220)
+    took = export("Video MP4", 420)
     shot("exported")
     path = sorted(saved_files("Video MP4"))[-1]
     adb("pull", path, f"{OUT}/video.mp4", timeout=120)
     info = json.loads(subprocess.run(
         ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,nb_read_frames,duration", "-of", "json", f"{OUT}/video.mp4"],
         capture_output=True, text=True).stdout)["streams"][0]
-    assert info["codec_name"] == "h264" and info["width"] == 720 and int(info["nb_read_frames"]) >= 440, info
+    assert info["codec_name"] == "h264" and (info["width"], info["height"]) == (1080, 1920) and int(info["nb_read_frames"]) >= 440, info
     assert 14.5 < float(info["duration"]) < 15.5, info
     heard = subprocess.run(["ffmpeg", "-i", f"{OUT}/video.mp4", "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
     loud = re.search(r"max_volume: (-?[\d.]+) dB", heard)
@@ -1388,7 +1408,7 @@ def studio_albums():
     """A picture of the user's own in one of the places, in the frame with albums around the photo."""
     put_picture("album1.jpg")
     kind("Album melayang")
-    step("Gaya")
+    step("Desain")
     scroll_to("3D Dikelilingi Album"); tap("3D Dikelilingi Album")
     scroll_to("Album 2"); tap("Album 2")
     tap("Unggah foto dari HP")
@@ -1414,7 +1434,7 @@ def studio_floating():
     kind("Album melayang")
     tap("Pilih foto")
     pick_file("orang")
-    step("Gaya")
+    step("Desain")
     for place, query in (("Album 2", "hindia"), ("Album 3", "feast peradaban"), ("Album 4", "dewa 19")):
         scroll_to(place); tap(place)
         type_lines("Cari lagu atau album", query)
@@ -1449,14 +1469,14 @@ def studio_floating():
     assert max(used) < 450 and used[-1] - used[0] < 80, f"memory grows: {used} MB"
     export("PNG")
     adb("pull", sorted(saved_files("PNG"))[-1], f"{OUT}/floating_still.png", timeout=120)
-    export("Video MP4", 260)
+    export("Video MP4", 480)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/floating.mp4", timeout=120)
     return f"three albums found, beat off, person in front, saved as PNG and MP4; memory {used} MB"
 
 
 def studio_boxes():
     """Boxes can be added, removed, dragged in the preview and dressed differently."""
-    step("Gaya")
+    step("Desain")
     scroll_to("Tambah"); tap("Tambah")
     wait("Album 5")
     scroll_to("Hapus kotak"); tap("Hapus kotak")
@@ -1469,7 +1489,7 @@ def studio_boxes():
     time.sleep(1)
     shot("boxes_dragged")
     note = save_templates(["Sampul tebal", "Polaroid", "Kaca", "Piringan hitam", "CD", "Neon"], head="Gaya kotak")
-    step("Gaya")
+    step("Desain")
     scroll_to("Melingkar"); tap("Melingkar")
     scroll_to("Rapatkan potongan")
     shot("boxes_person")
@@ -1495,6 +1515,7 @@ def studio_live_photo():
     assert re.search(r"MotionPhoto\s*: 1", tags) and "Samsung" in tags, tags[-1500:]
     info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration", "-of", "json", f"{OUT}/live.mp4"], capture_output=True, text=True).stdout)["streams"]
     video = next(s for s in info if s["codec_name"] == "h264")
+    assert video["width"] == 1080 and video["height"] in (1080, 1920), video
     assert 2.8 < float(video["duration"]) < 3.2, info
     assert any(s["codec_name"] == "aac" for s in info), f"no sound: {info}"
     return f"{len(data) // 1024} KB, {video['width']}x{video['height']}, {float(video['duration']):.1f} s with sound, in {took:.0f} s"
@@ -1518,7 +1539,7 @@ GROUPS = {
                slow_network, offline, comes_back_online],
     "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
-    "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share],
+    "studio": [local_ogg, dismiss_mini_player, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share],
     "studio-1": [local_file, studio_open, templates_1, studio_whole_song],
     "studio-2": [local_file, studio_open, templates_2],
     "studio-3": [local_file, studio_themes],

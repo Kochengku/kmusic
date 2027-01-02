@@ -244,6 +244,14 @@ class DataTest {
         assertNull(pcm.cut(9f, 3))
     }
 
+    @Test fun previewFollowsTheSelectedClipAfterNavigation() {
+        val clip = StudioSpec(startMs = 30_000, seconds = 15)
+        assertEquals(0f, clip.previewSeconds(29_800), 0.001f)
+        assertEquals(6.75f, clip.previewSeconds(36_750), 0.001f)
+        assertEquals(14.99f, clip.previewSeconds(49_000), 0.001f)
+        assertEquals(0.2f, clip.previewSeconds(30_200), 0.001f)
+    }
+
     @Test fun songsAreRecognised() {
         fun song(title: String, artist: String, seconds: Long) = Track("YOUTUBE:x", Source.YOUTUBE, title, artist, "", durationMs = seconds * 1000)
         val clip = song("Dewa 19 feat. Ari Lasso - Kangen (Official Music Video) | Aquarius", "Aquarius Musikindo", 300)
