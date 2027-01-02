@@ -12,6 +12,7 @@ import com.kmusic.app.data.timed
 import com.kmusic.app.data.spread
 import com.kmusic.app.data.sharp
 import com.kmusic.app.data.songName
+import com.kmusic.app.data.SAME_LENGTH
 import com.kmusic.app.data.soundAllowed
 import com.kmusic.app.data.parseLyrics
 import com.kmusic.app.data.formatDuration
@@ -168,10 +169,12 @@ import com.kmusic.app.studio.saveToGallery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import kotlin.math.abs
 
 /** Where the movement of the design comes from. */
 enum class Beat(val label: String) {
@@ -211,9 +214,10 @@ class StudioVm(private val app: App) : ViewModel() {
     private var envelope: FloatArray? = null
     private var voice: Pcm? = null
     private var people: People? = null
-    /** The same song in a source that lets its sound be used, looked for once per song. */
+    /** The same song in a source that lets its sound be used, looked for once each time a song is chosen. */
     private var twin: Pair<Track, Track?>? = null
     private var listening: Job? = null
+    private var reading: Job? = null
     private var export: Job? = null
     private var drawn = 0
 
@@ -295,6 +299,7 @@ class StudioVm(private val app: App) : ViewModel() {
 
     fun choose(track: Track) {
         cover = null
+        twin = null
         state.update {
             it.copy(
                 track = track, song = emptyList(), words = "", sound = null,
@@ -330,12 +335,25 @@ class StudioVm(private val app: App) : ViewModel() {
             val file = state.value.sound
             suspend fun part(from: Track, startMs: Long, seconds: Int = spec.seconds) = withTimeoutOrNull(25_000L + seconds * 200L) { attempt { loadPart(app, from, startMs, seconds) }.getOrNull() }
             fun at(url: String) = track.copy(streamUrl = url, lowUrl = "")
-            val from = when {
+            var from = when {
                 file != null -> at(file.toString()).copy(key = "LOCAL:$file", source = Source.LOCAL)
                 track.soundAllowed -> track
-                else -> (twin?.takeIf { it.first == track } ?: (track to attempt { app.library.soundFor(track) }.getOrNull()).also { twin = it }).second
+                else -> twin?.takeIf { it.first == track }?.second
             }
-            val real = part(from ?: track, spec.startMs)
+            var real = from?.let { part(it, spec.startMs) }
+            if (file == null && !track.soundAllowed && twin?.first != track) {
+                // The first one that can really be read: a file may be gone, a source may not answer.
+                val hit = attempt { app.library.soundsFor(track).firstOrNull { t -> part(t, minOf(spec.startMs, t.durationMs - 5_000).coerceAtLeast(0)).also { real = it } != null } }.getOrNull()
+                twin = track to hit
+                from = hit
+                if (hit != null && abs(hit.durationMs - spec.durationMs) >= SAME_LENGTH) {
+                    // Another length: the clip and the times of the words now follow this recording.
+                    edit { it.copy(durationMs = hit.durationMs).clip(it.startMs, it.seconds, it.toEnd) }
+                    if (state.value.seeking || state.value.song.isNotEmpty()) loadLyrics(fresh = state.value.seeking)
+                    return@launch listen()
+                }
+            }
+            if (real == null && file == null) { from = null; real = part(track, spec.startMs) }
             if (file != null && real == null) app.messages.emit("Bagian ini tidak terbaca dari file itu. Pilih file atau bagian lain")
             envelope = real?.envelope()
             var beat = if (envelope != null) Beat.REAL else if (track.bpm > 0) Beat.TEMPO else Beat.SOFT
@@ -361,8 +379,10 @@ class StudioVm(private val app: App) : ViewModel() {
     fun loadLyrics(fresh: Boolean = false) {
         val track = state.value.track ?: return
         state.update { it.copy(seeking = true) }
-        viewModelScope.launch {
-            val song = parseLyrics(attempt { app.library.lyrics(track) }.getOrDefault(""))
+        reading?.cancel()
+        reading = viewModelScope.launch {
+            val heard = twin?.takeIf { it.first == track }?.second ?: track
+            val song = parseLyrics(attempt { app.library.lyrics(track.copy(durationMs = heard.durationMs)) }.getOrDefault(""))
             if (state.value.track != track) return@launch
             state.update { it.copy(song = song, seeking = false) }
             val spec = state.value.spec

@@ -34,7 +34,7 @@ Yang sengaja tidak bisa dilakukan:
 - **Suara lagu YouTube tidak masuk ke video Studio.** Pilih file lagunya dari HP supaya videonya bersuara.
 - **Lagu label besar hanya lewat YouTube.** Sumber musik bebas memang tidak memilikinya.
 - **Internet Archive hanya menampilkan netlabel berlisensi.** Bagian unggahan umumnya berisi banyak lagu tanpa izin.
-- **Lagu berlisensi tanpa turunan (ND) dan unggahan Audius tidak disalin ke video Studio.** Lisensinya tidak mengizinkan.
+- **Lagu berlisensi tanpa turunan (ND) dan unggahan Audius tanpa lisensi Creative Commons tidak disalin ke video Studio.** Pemiliknya tidak mengizinkan.
 
 ### Kunci milik pembuat APK
 

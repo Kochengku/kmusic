@@ -257,8 +257,16 @@ class DataTest {
         assertEquals("aespa whiplash", songAsks(song("aespa 에스파 'Whiplash' MV", "SMTOWN", 183)).last())
         assertTrue(clip.isSong("Kangen", "Dewa 19") && clip.isSong("Dewa 19 - Kangen (Lyrics)", "Dewa 19"))
         val file = Track("LOCAL:x", Source.LOCAL, "Kangen", "Dewa 19", "", durationMs = clip.durationMs + 1_000)
-        assertTrue(file.canSoundLike(clip))
-        assertFalse(file.copy(durationMs = clip.durationMs + 5_000).canSoundLike(clip) || file.copy(artist = "Tiara").canSoundLike(clip) || file.copy(source = Source.AUDIUS).canSoundLike(clip))
+        assertEquals(1_000L, file.soundOff(clip))
+        // The record is often shorter than its video; a concert or another song is something else.
+        assertEquals(20_000L, file.copy(durationMs = clip.durationMs - 20_000).soundOff(clip))
+        val untagged = file.copy(title = "Dewa_19_-_Kangen", artist = "Artis tidak diketahui")
+        assertEquals(1_000L, untagged.soundOff(clip))
+        for (other in listOf(
+            file.copy(durationMs = clip.durationMs + 60_000), file.copy(title = "Kangen (Live)", durationMs = clip.durationMs + 20_000), file.copy(durationMs = 0),
+            file.copy(artist = "Tiara"), untagged.copy(title = "Tiara - Kangen"), untagged.copy(title = "Dewa 19 - Dewi"), file.copy(source = Source.AUDIUS, license = "All rights reserved"),
+        )) assertNull("$other", other.soundOff(clip))
+        assertEquals(1_000L, file.copy(source = Source.AUDIUS, license = "Attribution CC BY").soundOff(clip))
         assertEquals("dewa 19", plainQuery("  Dewa   19 "))
         assertFalse(clip.isSong("Kangen", "Tiara") || clip.isSong("Kangen Band", "Dewa 19") || clip.isSong("", "Dewa 19"))
         val found = JSONObject("""{"items":[
@@ -271,7 +279,8 @@ class DataTest {
         val record = JSONObject("""{"data":[{"title":"Kangen","duration":299,"artist":{"name":"Dewa 19"},"album":{"cover_xl":"c"},"preview":"p"}]}""").getJSONArray("data").objects()
         assertEquals(Release("c", "p", "Kangen", "Dewa 19", 299_000), pickRelease(record, clip))
         assertTrue(clip.copy(license = "CC BY-NC 4.0").soundAllowed && clip.copy(license = "CC0").soundAllowed)
-        assertFalse(clip.soundAllowed || clip.copy(license = "CC BY-NC-ND 3.0").soundAllowed)
+        assertTrue(clip.copy(license = "Attribution-NonCommercial-ShareAlike CC BY-NC-SA").soundAllowed)
+        for (no in listOf("", "CC BY-NC-ND 3.0", "Attribution-NoDerivs CC BY-ND", "All rights reserved", "Diunggah artis di Audius")) assertFalse(no, clip.copy(license = no).soundAllowed)
     }
 
     @Test fun coverStepsAsideWhenTheSongStands() {

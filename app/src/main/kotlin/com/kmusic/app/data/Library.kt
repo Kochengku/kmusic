@@ -15,7 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -70,9 +72,12 @@ class Library(private val context: Context, val http: Http, val dao: MusicDao, p
         elsewhere(track, "${track.title} ${track.artist}").firstOrNull { it.matchKey() == track.matchKey() }
     }
 
-    /** The same recording where its sound may go into a video: a file on this phone first, then a free licence. */
-    suspend fun soundFor(track: Track): Track? = dao.local().first().firstOrNull { it.canSoundLike(track) }
-        ?: songAsks(track).firstOrNull()?.let { ask -> elsewhere(track, ask).firstOrNull { it.canSoundLike(track) } }
+    /** The same song where its sound may go into a video, best first: files on this phone, then free licences. Later ones are only looked for when needed. */
+    fun soundsFor(track: Track): Flow<Track> = flow {
+        suspend fun offer(all: List<Track>) = all.mapNotNull { t -> t.soundOff(track)?.let { it to t } }.sortedBy { it.first }.forEach { emit(it.second) }
+        offer(dao.local().first())
+        songAsks(track).forEach { offer(elsewhere(track, it)) }
+    }
 
     private suspend fun elsewhere(track: Track, ask: String): List<Track> = coroutineScope {
         // Openverse is left out: its few daily searches belong to the user.

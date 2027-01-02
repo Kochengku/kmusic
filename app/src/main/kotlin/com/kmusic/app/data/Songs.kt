@@ -46,8 +46,25 @@ fun pickRelease(found: List<JSONObject>, track: Track): Release? =
         .minWithOrNull(compareBy({ it.str("title").length }, { track.off(it.optDouble("duration", 0.0)) }))
         ?.let(::release)
 
-/** Whether its sound may be put under a picture: the user's own files and licences that allow adaptations. */
-val Track.soundAllowed get() = source == Source.LOCAL || license.startsWith("CC") && "ND" !in license || license.contains("public domain", ignoreCase = true) || license.contains("domain publik", ignoreCase = true)
+private val free = Regex("""\bCC(0|\b)""") // Audius writes "Attribution CC BY", the others "CC BY 4.0"
 
-/** The same recording with a sound that may be used. Another length is another version, and its words would come at the wrong time. */
-fun Track.canSoundLike(song: Track) = soundAllowed && durationMs > 0 && abs(durationMs - song.durationMs) < 3_000 && song.isSong(title, artist)
+/** Whether its sound may be put under a picture: the user's own files and licences that allow adaptations. */
+val Track.soundAllowed get() = source == Source.LOCAL || free.containsMatchIn(license) && "ND" !in license || license.contains("public domain", ignoreCase = true) || license.contains("domain publik", ignoreCase = true)
+
+private val versions = Regex("""\b(live|konser|concert|remix|cover|karaoke|instrumental|acoustic|akustik|unplugged|demo|slowed|reverb|sped up|speed up|nightcore|mashup|medley|reprise)\b""")
+private fun kinds(title: String) = versions.findAll(title.lowercase()).map { it.value }.toSet()
+
+/**
+ * How far the length of this recording is from [song], or null when its sound cannot stand in for it. A music video is often
+ * longer than the record, so some difference is fine as long as both are the same kind of recording.
+ */
+fun Track.soundOff(song: Track): Long? {
+    val name = title.replace('_', ' ')
+    // A file without tags is only called "Artist - Song".
+    if (!soundAllowed || durationMs <= 0 || !(song.isSong(name, artist) || " - " in name && song.isSong(name, name.substringBefore(" - ")))) return null
+    val off = abs(durationMs - song.durationMs)
+    return off.takeIf { it < SAME_LENGTH || it < 45_000 && kinds(name) == kinds(song.title) }
+}
+
+/** Below this the words of one recording come at the right time in the other as well. */
+const val SAME_LENGTH = 3_000L
