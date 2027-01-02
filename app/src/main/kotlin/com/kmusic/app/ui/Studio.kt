@@ -168,8 +168,6 @@ import com.kmusic.app.studio.saveToGallery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -195,8 +193,20 @@ data class StudioState(
     val renderer: StudioRenderer? = null, val opening: Boolean = false, val exporting: Float? = null,
 )
 
+/**
+ * What the page shows, changed from any thread. Not a flow: that reaches the page a moment later, and a text field
+ * that is given its old text while somebody types fast drops the newest letters.
+ */
+class Held<T>(start: T) {
+    var value by mutableStateOf(start)
+        private set
+
+    @Synchronized
+    fun update(change: (T) -> T) { value = change(value) }
+}
+
 class StudioVm(private val app: App) : ViewModel() {
-    val state = MutableStateFlow(StudioState())
+    val state = Held(StudioState())
     private var cover: Bitmap? = null
     private var envelope: FloatArray? = null
     private var voice: Pcm? = null
@@ -431,7 +441,7 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
     val context = LocalContext.current
     val app = context.app
     val vm = viewModel { StudioVm(app) }
-    val state by vm.state.collectAsStateWithLifecycle()
+    val state = vm.state.value
     val spec = state.spec
     val calm = LocalCalm.current
     var choosing by remember { mutableStateOf(false) }
