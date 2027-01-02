@@ -777,8 +777,20 @@ private fun LyricsSection(state: StudioState, vm: StudioVm) {
     Spacer(Modifier.height(12.dp))
     Toggle("Tampilkan lirik", if (spec.showLyrics) "Lirik ikut muncul di desain" else "Desain tampil tanpa lirik", spec.showLyrics) { on -> vm.edit { it.copy(showLyrics = on) } }
     if (!spec.showLyrics) return
+    // Echo edits synchronously. The collected state can still be a keystroke behind.
+    var draft by remember(vm) { mutableStateOf(state.words) }
+    LaunchedEffect(vm, state.words) {
+        // Clip changes and the line picker can replace the text outside this field.
+        draft = vm.state.value.words
+    }
     OutlinedTextField(
-        state.words, vm::write, Modifier.fillMaxWidth().padding(horizontal = 20.dp), label = { Text("Lirik bagian ini") }, maxLines = 6,
+        value = draft,
+        onValueChange = { value ->
+            vm.write(value)
+            draft = vm.state.value.words
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        label = { Text("Lirik bagian ini") }, maxLines = 6,
         supportingText = { Text(
             if (state.seeking) "Mencari lirik"
             else if (state.track != null && state.song.isEmpty() && state.words.isEmpty()) "Lirik lagu ini belum ditemukan. Ketik atau tempel sendiri"

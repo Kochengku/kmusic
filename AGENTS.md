@@ -6,11 +6,13 @@ Baca ini dulu, lalu `README.md`. Pemilik proyek berbahasa Indonesia: balas dan t
 
 **Kmusic 1.4.1 sudah terbit** dari commit `46ec88f`, setelah semua uji lulus (run 53267185326). Checksum cocok dan tanda tangannya sama dengan 1.4.0, jadi bisa dipasang sebagai pembaruan. Tidak ada pekerjaan rilis yang tersisa.
 
-### Calon pekerjaan 1.4.2 (belum dimulai, belum diminta pemilik)
+### Perubahan setelah 1.4.1
 
-- **Huruf hilang saat mengetik lirik di Studio.** Di run 53263162524, `studio-3`, "menyanyi" tersimpan sebagai "menyan"; di run 53255181048 dengan kode aplikasi yang sama teksnya utuh. Penyebabnya belum dipastikan. Dugaan: kolom "Lirik bagian ini" di `ui/Studio.kt` (`LyricsSection`) mengambil isinya dari `StateFlow`, sehingga ketikan cepat bisa tertimpa nilai lama. Bisa juga emulatornya yang lambat. Ujinya tidak memeriksa teks ini, jadi tambahkan pemeriksaan dulu.
+- Kolom "Lirik bagian ini" di `LyricsSection` kini langsung menampilkan hasil ketikan dari `vm.write` tanpa menunggu `StateFlow` dikumpulkan. Perubahan dari pilihan baris dan waktu lagu tetap mengikuti model.
+- Uji `studio` dan `studio-3` memeriksa teks lengkap setelah keyboard ditutup. Periksa hasil CI sebelum rilis. Di run 53263162524, "menyanyi" pernah terpotong menjadi "menyan". Penyebabnya belum dipastikan.
+- Catatan perubahan sudah disiapkan. Nomor versi belum dinaikkan.
 
-Rilis berikutnya perlu persetujuan baru dari pemilik sebelum tag `v*` di-push. Naikkan `versionName` dan `versionCode`, dan tulis ulang `docs/release-notes.md`.
+Rilis berikutnya perlu persetujuan baru dari pemilik sebelum tag `v*` di-push. Naikkan `versionName` dan `versionCode`, dan tinjau `docs/release-notes.md`.
 
 ### Bila uji CI gagal
 

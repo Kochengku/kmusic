@@ -1219,11 +1219,17 @@ def type_lines(field, *lines):
     time.sleep(1)
 
 
+def enter_clip_lyrics(*lines):
+    field = "Lirik bagian ini"
+    scroll_to(field)
+    type_lines(field, *lines)
+    hide_keyboard()
+    wait("\n".join(lines), seconds=8)
+
+
 def studio_lyrics():
     step("Lirik")
-    scroll_to("Lirik bagian ini")
-    type_lines("Lirik bagian ini", "Malam ini kita menyanyi", "Sampai pagi datang")
-    hide_keyboard()
+    enter_clip_lyrics("Malam ini kita menyanyi", "Sampai pagi datang")
     scroll_to("Karaoke"); tap("Karaoke")
     step("Tampilan")
     scroll_to("Hitam putih"); tap("Hitam putih")
@@ -1301,9 +1307,7 @@ def studio_themes():
     scroll_to("Judul lagu")
     wait("Bergerak mengikuti lagu asli", 40)
     step("Lirik")
-    scroll_to("Lirik bagian ini")
-    type_lines("Lirik bagian ini", "Malam ini kita menyanyi", "Sampai pagi datang", "Jangan pulang dulu")
-    hide_keyboard()
+    enter_clip_lyrics("Malam ini kita menyanyi", "Sampai pagi datang", "Jangan pulang dulu")
     made = save_templates(["Kartu Lirik"])
     step("Gaya")
     tap("Video Lirik")
