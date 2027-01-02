@@ -1241,6 +1241,29 @@ def studio_lyrics():
     return "typed lines are on the picture and can be switched off"
 
 
+def studio_typing():
+    """Nothing typed may get lost, however fast. Digits, because the keyboard corrects words."""
+    step("Lirik")
+    scroll_to("Lirik bagian ini")
+    lines = [f"{i}1234 56789 12345 67890 {i}" for i in range(8)]
+    type_lines("Lirik bagian ini", *lines)
+    time.sleep(2)
+    has = next((n[0] for n in nodes() if n[3] == "android.widget.EditText" and "1234" in n[0]), "")
+    shot("studio_typing")
+    hide_keyboard()
+    want = "\n".join(lines)
+    assert has == want, f"{len(has)} of {len(want)} characters arrived: {has!r}"
+    return f"{len(want)} characters typed at once, all there"
+
+
+def studio_typing_again():
+    tap("Lirik bagian ini" if find("Lirik bagian ini") else "Lirik")
+    sh("input keycombination 113 29; input keyevent KEYCODE_DEL")  # Ctrl+A
+    time.sleep(1)
+    hide_keyboard()
+    return studio_typing()
+
+
 def templates_1():
     return save_templates(["Spotify Inspired", "Dark Glass", "Neon Music", "Liquid Glass", "Piringan Hitam"])
 
@@ -1514,7 +1537,8 @@ GROUPS = {
                slow_network, offline, comes_back_online],
     "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
-    "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share],
+    "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share, studio_typing],
+    "studio-typing": [local_file, studio_open, studio_typing, studio_typing_again],  # only by hand, to look for lost letters
     "studio-1": [local_file, studio_open, templates_1, studio_whole_song],
     "studio-2": [local_file, studio_open, templates_2],
     "studio-3": [local_file, studio_themes],
