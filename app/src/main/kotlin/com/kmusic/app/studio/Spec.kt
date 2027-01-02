@@ -83,8 +83,11 @@ enum class CardStyle(val label: String, val height: Float) {
 
 enum class Motion(val label: String) { BOB("Naik turun"), SWAY("Berayun"), TURN("Menoleh 3D"), BREATHE("Membesar mengecil"), DRIFT("Melayang bebas"), STILL("Diam") }
 
-/** One box for an album: its middle on a 1080 x 1920 page, its size, how far it turns sideways and how it leans. */
-data class Seat(val x: Float, val y: Float, val size: Float, val turn: Float = 0f, val lean: Float = 0f, val card: AlbumCard? = null)
+/**
+ * One box for an album: its middle on a 1080 x 1920 page, its size, how far it turns sideways and how it leans.
+ * Without a [card] it is not drawn, unless it stands for the [song] of the design.
+ */
+data class Seat(val x: Float, val y: Float, val size: Float, val turn: Float = 0f, val lean: Float = 0f, val card: AlbumCard? = null, val song: Boolean = false)
 
 const val MAX_SEATS = 8
 
@@ -150,7 +153,7 @@ data class StudioSpec(
     /** -1..1, how close the cut-out follows the people, and 0..1, how soft its edge is. */
     val cutEdge: Float = 0f,
     val cutSoft: Float = 0.4f,
-    val seats: List<Seat> = Layout.SIDES.seats(4),
+    val seats: List<Seat> = Layout.SIDES.seats(4).mapIndexed { i, seat -> seat.copy(song = i == 0) },
     val cardStyle: CardStyle = CardStyle.PLAYER,
     val motion: Motion = Motion.BOB,
 ) {
@@ -165,16 +168,15 @@ data class StudioSpec(
     fun withSeat(i: Int, change: (Seat) -> Seat) = copy(seats = seats.mapIndexed { k, seat -> if (k == i) change(seat) else seat })
 
     /** Albums keep their box; only the places change. */
-    fun arranged(layout: Layout) = copy(seats = layout.seats(seats.size).zip(seats) { place, old -> place.copy(card = old.card) })
+    fun arranged(layout: Layout) = copy(seats = layout.seats(seats.size).zip(seats) { place, old -> place.copy(card = old.card, song = old.song) })
 
     fun withNewSeat(): StudioSpec {
         if (seats.size >= MAX_SEATS) return this
         val free = (if (template == Template.AROUND) Layout.CLOSE else Layout.SIDES).seats(MAX_SEATS).firstOrNull { p -> seats.none { hypot(it.x - p.x, it.y - p.y) < 150f } }
-        return copy(seats = seats + (free ?: Seat(540f, 960f, 0.6f)))
+        return copy(seats = seats + (free ?: Seat(540f, 960f, 0.6f)).copy(song = template == Template.AROUND))
     }
 
-    /** An empty box shows the song of the design when it is the first, or when albums surround the photo. */
-    fun drawn(i: Int) = seats[i].card != null || template == Template.AROUND || i == 0 && title.isNotEmpty()
+    fun drawn(i: Int) = seats[i].let { it.card != null || it.song && (template == Template.AROUND || title.isNotEmpty()) }
 
     /** The topmost box at a spot of the page, both 0..1. */
     fun seatAt(x: Float, y: Float): Int? = seats.indices.lastOrNull { i ->
@@ -196,7 +198,8 @@ data class StudioSpec(
     }.let {
         // Each album frame has its own places and boxes; going to another kind and back changes nothing.
         if (t == template || t.kind != Kind.ALBUMS || template.kind != Kind.ALBUMS) it
-        else if (t == Template.AROUND) it.arranged(Layout.CLOSE).copy(cardStyle = CardStyle.COVER) else it.arranged(Layout.SIDES).copy(cardStyle = CardStyle.PLAYER)
+        else if (t == Template.AROUND) it.arranged(Layout.CLOSE).let { s -> s.copy(cardStyle = CardStyle.COVER, seats = s.seats.map { seat -> seat.copy(song = true) }) }
+        else it.arranged(Layout.SIDES).let { s -> s.copy(cardStyle = CardStyle.PLAYER, seats = s.seats.mapIndexed { i, seat -> seat.copy(song = i == 0) }) }
     }
 
     fun with(t: Theme) = copy(theme = t, font = t.font, accent = t.accent.toInt(), effects = if (t.glow) effects + Effect.GLOW else effects - Effect.GLOW)

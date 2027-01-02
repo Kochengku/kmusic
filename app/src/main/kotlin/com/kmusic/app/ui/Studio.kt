@@ -227,8 +227,8 @@ class StudioVm(private val app: App) : ViewModel() {
         return withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope, now.front) }
     }
 
-    /** Fills or empties a box. */
-    fun place(slot: Int, card: AlbumCard?) = edit { spec -> spec.withSeat(slot) { it.copy(card = card) } }
+    /** Fills or empties a box. An emptied one does not fall back to the song either. */
+    fun place(slot: Int, card: AlbumCard?) = edit { spec -> spec.withSeat(slot) { it.copy(card = card, song = false) } }
 
     fun pick(slot: Int?) = state.update { it.copy(picked = slot) }
 
@@ -640,7 +640,7 @@ private fun AlbumsSection(state: StudioState, vm: StudioVm) {
                     if (card != null) Image(card.picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     else Glyph(R.drawable.ic_search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                val first = spec.template == Template.FLOATING && i == 0 && card == null && state.track != null
+                val first = spec.template == Template.FLOATING && seat.song && state.track != null
                 Text(card?.title ?: if (first) spec.title else "Album ${i + 1}", Modifier.padding(horizontal = 4.dp, vertical = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -690,7 +690,7 @@ private fun AlbumsSection(state: StudioState, vm: StudioVm) {
         }
         MakerField(state.spec.maker, vm)
     }
-    open?.takeIf { it < spec.seats.size }?.let { AlbumSheet(it, spec.seats[it].card, vm) { open = null } }
+    open?.takeIf { it < spec.seats.size }?.let { AlbumSheet(it, spec.seats[it].card, spec.drawn(it), vm) { open = null } }
 }
 
 @Composable
@@ -701,7 +701,7 @@ private fun MakerField(maker: String, vm: StudioVm) = OutlinedTextField(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AlbumSheet(slot: Int, card: AlbumCard?, vm: StudioVm, onClose: () -> Unit) {
+private fun AlbumSheet(slot: Int, card: AlbumCard?, shown: Boolean, vm: StudioVm, onClose: () -> Unit) {
     val app = LocalContext.current.app
     val scope = rememberCoroutineScope()
     val own = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let { vm.place(slot, it) } }
@@ -712,7 +712,7 @@ private fun AlbumSheet(slot: Int, card: AlbumCard?, vm: StudioVm, onClose: () ->
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Album ${slot + 1}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            if (card != null) TextButton({ vm.place(slot, null as AlbumCard?); onClose() }) { Text("Kosongkan") }
+            if (shown) TextButton({ vm.place(slot, null as AlbumCard?); onClose() }) { Text("Kosongkan") }
             TextButton(onClose) { Text("Selesai") }
         }
         if (card != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

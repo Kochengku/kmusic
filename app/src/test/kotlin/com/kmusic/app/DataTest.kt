@@ -191,6 +191,9 @@ class DataTest {
         // Only the first box shows something before albums are chosen, so only that one can be taken.
         assertEquals(0, spec.seatAt(250 / 1080f, 706 / 1920f))
         assertNull(spec.seatAt(856 / 1080f, 772 / 1920f))
+        // Emptied or taken away, it does not come back through another box.
+        assertFalse(spec.withSeat(0) { it.copy(song = false) }.arranged(Layout.RING).let { s -> s.seats.indices.any(s::drawn) })
+        assertFalse(spec.copy(seats = spec.seats.drop(1)).drawn(0))
         spec = spec.withSeat(0) { it.copy(x = 540f, y = 1700f) }
         assertEquals(0, spec.seatAt(0.5f, 1700 / 1920f))
         assertNull(spec.seatAt(250 / 1080f, 706 / 1920f))
