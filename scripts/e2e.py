@@ -1261,7 +1261,7 @@ def save_templates(names, head="Bingkai"):
             if n and n[2][0] > 0 and n[2][2] < w:
                 break
             y = find(head)[2][3] + 90
-            a, b = (0.8, 0.45) if i < 12 else (0.45, 0.8)
+            a, b = (0.85, 0.35) if i < 12 else (0.35, 0.85)
             sh(f"input swipe {int(w * a)} {y} {int(w * b)} {y} 700")
             time.sleep(0.8)
         tap(name)
@@ -1335,6 +1335,11 @@ def studio_albums():
     return "own picture stands beside the photo"
 
 
+def memory():
+    """Megabytes of the app in front."""
+    return int(re.search(r"TOTAL PSS:\s+(\d+)", sh(f"dumpsys meminfo {PKG}")).group(1)) // 1024
+
+
 def studio_floating():
     """Cards with found albums hang in the photo, and the person in it stands before them."""
     put_picture("orang.png")
@@ -1368,11 +1373,17 @@ def studio_floating():
     shot("floating_style")
     show_preview()
     shot("floating")
+    # The preview draws all the time; what it takes must not grow.
+    used = [memory()]
+    for _ in range(3):
+        time.sleep(20)
+        used.append(memory())
+    assert max(used) < 450 and used[-1] - used[0] < 80, f"memory grows: {used} MB"
     export("PNG")
     adb("pull", sorted(saved_files("PNG"))[-1], f"{OUT}/floating_still.png", timeout=120)
     export("Video MP4", 260)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/floating.mp4", timeout=120)
-    return "three albums found, beat off, person in front, saved as PNG and MP4"
+    return f"three albums found, beat off, person in front, saved as PNG and MP4; memory {used} MB"
 
 
 def studio_boxes():

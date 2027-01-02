@@ -23,6 +23,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.res.ResourcesCompat
@@ -67,7 +68,6 @@ class StudioRenderer(
     private var t = 0f
     private lateinit var s: StudioSpec
     private val loop get() = s.seconds.toFloat()
-    private var textFont: StudioFont? = null
 
     private fun has(e: Effect) = e in s.effects
 
@@ -980,12 +980,17 @@ class StudioRenderer(
         }
     }
 
+    /** Kept, because a new weight of a font costs about as much memory as its file, and every picture switches weights several times. */
+    private val faces = HashMap<Pair<StudioFont, Boolean>, Typeface>()
+
     private fun typeface(bold: Boolean) {
-        if (textFont != s.font) {
-            text.typeface = ResourcesCompat.getFont(context, s.font.res)
-            textFont = s.font
+        text.typeface = faces.getOrPut(s.font to bold) {
+            Paint().run {
+                typeface = ResourcesCompat.getFont(context, s.font.res)
+                if (s.font.variable) fontVariationSettings = "'wght' ${if (bold) 700 else 500}"
+                typeface
+            }
         }
-        text.fontVariationSettings = if (s.font.variable) "'wght' ${if (bold) 700 else 500}" else null
     }
 
     private fun Canvas.label(

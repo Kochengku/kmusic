@@ -67,8 +67,8 @@ jobs:
       matrix:
         # One group alone is for finding a fault; a release always needs them all.
         api: [35]
-        group: ${{ fromJSON(inputs.group && format('["{0}"]', inputs.group) || '["core","sources","youtube","system","faults","studio","studio-1","studio-2","studio-3","studio-4"]') }}
         target: [google_apis]
+        group: ${{ fromJSON(inputs.group && format('["{0}"]', inputs.group) || '["core","sources","youtube","system","faults","studio","studio-1","studio-2","studio-3","studio-4"]') }}
         include: ${{ fromJSON(inputs.group && '[]' || '[{"api":26,"target":"google_apis","group":"core"},{"api":26,"target":"google_apis","group":"system"}]') }}
     steps:
       - uses: actions/checkout@v5
