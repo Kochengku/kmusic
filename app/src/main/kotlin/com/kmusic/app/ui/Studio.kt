@@ -488,7 +488,8 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
     LaunchedEffect(sent) { sent?.let { vm.choose(it); app.forStudio.value = null } }
     var moving by rememberSaveable(calm) { mutableStateOf(!calm && Global.getFloat(context.contentResolver, Global.ANIMATOR_DURATION_SCALE, 1f) > 0f) }
     // The design and the real song run together: the song repeats the chosen part and the picture follows its position.
-    var previewSelection by remember { mutableStateOf(false) }
+    val playerReady by link.ready.collectAsStateWithLifecycle()
+    var previewSelection by rememberSaveable { mutableStateOf(false) }
     val heardSong = state.from ?: state.track
     // Navigation saves the active recording, never its old playback position.
     var previewKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -510,20 +511,23 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
         }
         previewKey = song.key
     }
-    LaunchedEffect(previewSelection, state.beat, heardSong, state.sound) {
+    LaunchedEffect(previewSelection, state.beat, heardSong, state.sound, playerReady) {
+        // The document picker can return before MediaController reconnects.
+        if (!playerReady || !link.ready.value) return@LaunchedEffect
         if (previewSelection && state.beat != Beat.LISTENING && state.track == vm.state.value.track && state.sound == vm.state.value.sound && vm.state.value.beat != Beat.LISTENING && heardSong != null) {
             previewSelection = false
             if (state.voiced) startPreview(heardSong)
         }
     }
-    LaunchedEffect(previewKey, heard, heardSong?.key, state.beat) {
+    LaunchedEffect(previewKey, heard, heardSong?.key, state.beat, playerReady) {
+        if (!playerReady) return@LaunchedEffect
         if (previewKey != null && (!together || !heard) && state.beat != Beat.LISTENING) {
             delay(1500)
             previewKey = null
         }
     }
-    LaunchedEffect(together && heard, heardSong?.key, spec.startMs, spec.seconds) {
-        if (!together || !heard) return@LaunchedEffect
+    LaunchedEffect(together && heard, heardSong?.key, spec.startMs, spec.seconds, playerReady) {
+        if (!together || !heard || !playerReady) return@LaunchedEffect
         delay(400) // the slider may still be moving
         if (previousStart != spec.startMs) {
             previousStart = spec.startMs

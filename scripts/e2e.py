@@ -1287,12 +1287,12 @@ def studio_whole_song():
     tap("Sampai lagu selesai")
     wait("sampai 1:00", 10, exact=False)
     # The song is a little over a minute, so the clip began half a minute in; the slider takes it to the front.
-    b = wait("Mulai bagian lagu")[2]
+    b = scroll_to("Mulai bagian lagu")[2]
     # A drag from the middle: near the edge Android takes the touch for its back gesture.
     y = (b[1] + b[3]) // 2
     sh(f"input swipe {(b[0] + b[2]) // 2} {y} 8 {y} 800")
     time.sleep(10)
-    assert any(re.match(r"0:0\d sampai 1:00", n[0]) for n in nodes()), [n[0] for n in nodes()][:30]
+    assert any(re.match(r"0:0\d sampai 1:00", n[0]) for n in nodes()), [n[0] for n in nodes() if n[0]][:50]
     shot("whole_song")
     took = export("Video MP4", 960)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/whole.mp4", timeout=120)
