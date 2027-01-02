@@ -1,5 +1,6 @@
 package com.kmusic.app.ui
 
+import com.kmusic.app.data.YouTubeError
 import com.kmusic.app.data.Kind
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -75,6 +76,8 @@ import kotlinx.coroutines.launch
 
 data class Feed(
     val ask: VideoAsk? = null, val videos: List<Video> = emptyList(), val next: String = "", val loading: Boolean = false, val error: String? = null,
+    /** No searches are left today. */
+    val spent: Boolean = false,
 )
 
 /** One list of videos: a search or a chart. More pages load only on request, because each search page counts against the daily quota. */
@@ -104,7 +107,7 @@ class VideoFeed(private val scope: CoroutineScope, private val youtube: YouTube)
             state.update { old ->
                 result.fold(
                     { old.copy(videos = (old.videos + it.videos).distinctBy { v -> v.id }, next = it.next, loading = false) },
-                    { old.copy(loading = false, error = it.userMessage()) },
+                    { old.copy(loading = false, error = it.userMessage(), spent = (it as? YouTubeError)?.quota == true) },
                 )
             }
         }

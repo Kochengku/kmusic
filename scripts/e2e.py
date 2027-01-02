@@ -6,7 +6,7 @@
 Each group is independent, so CI runs them on separate emulators at the same time.
 Results, screenshots and logs go to e2e-out/<group>/.
 """
-import json, os, re, subprocess, sys, time, traceback
+import json, math, os, re, struct, subprocess, sys, time, traceback, wave
 import xml.etree.ElementTree as ET
 
 PKG = "com.kmusic.app"
@@ -695,7 +695,7 @@ def youtube_live():
     time.sleep(9)
     shot("youtube_search")
     rows = [n for n in nodes() if re.fullmatch(r"Lagu \d+:\d\d", n[0])]
-    spent = find("Jatah pencarian", exact=False)
+    spent = find("Pencarian lagu populer kembali", exact=False)  # then the other sources are shown by themselves
     assert rows or spent, "no songs found"
     named = [t or d for t, d, *_ in nodes() if "youtube" in (t + d).lower()]
     assert not named, f"the name still shows: {named}"
@@ -759,9 +759,29 @@ def song_with_cover(row):
     shot("youtube_studio")
     step("Lagu")
     wait("Lagu dikenali", 40, exact=False)
-    # No photo was chosen: cover and lyrics alone make the video.
+    # No photo was chosen: cover and lyrics alone make the video. Its sound is a file of the user, and the preview plays the same.
+    with wave.open("suarauji.wav", "wb") as f:
+        f.setparams((1, 2, 8000, 0, "NONE", ""))
+        f.writeframes(b"".join(struct.pack("<h", int(12000 * math.sin(i / 3))) for i in range(8000)) * 360)
+    adb("push", "suarauji.wav", "/sdcard/Download/suarauji.wav")
+    sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/suarauji.wav")
+    step("Simpan")
+    tap("Video MP4")
+    tap("Pilih file lagu")
+    pick_file("suarauji")
+    wait("dengan suara lagunya", 40, exact=False)
+    shot("youtube_sound")
+    for _ in range(8):
+        if find("Dengarkan dengan lagunya"):
+            break
+        swipe(-0.2)
+    tap("Dengarkan dengan lagunya")
+    time.sleep(4)
+    assert session()[0] == 3, "the preview is silent"
+    tap("Hentikan lagu")
     export("Video MP4", 220)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/lyric_video.mp4", timeout=120)
+    assert b"mp4a" in open(f"{OUT}/lyric_video.mp4", "rb").read(), "the video has no sound"
     # Any picture will do as the photo; around it the cover of the record has to appear.
     sh("screencap -p /sdcard/Pictures/foto.png; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/foto.png")
     time.sleep(4)
@@ -1339,6 +1359,8 @@ def studio_floating():
         sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
         time.sleep(3)
         assert not find(place), f"{place} is still empty"
+    scroll_to("Ikut ketukan lagu"); tap("Ikut ketukan lagu")
+    wait("tanpa ketukan", exact=False)
     scroll_to("Orang di depan album")
     wait("Orang di fotomu berdiri", 30, exact=False)
     shot("floating_style")
@@ -1348,7 +1370,7 @@ def studio_floating():
     adb("pull", sorted(saved_files("PNG"))[-1], f"{OUT}/floating_still.png", timeout=120)
     export("Video MP4", 260)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/floating.mp4", timeout=120)
-    return "three albums found, person in front, saved as PNG and MP4"
+    return "three albums found, beat off, person in front, saved as PNG and MP4"
 
 
 def studio_share():

@@ -97,7 +97,8 @@ data class StudioSpec(
     val front: Boolean = true,
 ) {
     /** A new template brings its own font, colour and effects; photo, text and positions stay. */
-    fun with(t: Template) = copy(template = t, font = t.font, accent = t.accent, effects = t.effects).let {
+    /** Whoever switched the beat off keeps it off in the next frame. */
+    fun with(t: Template) = copy(template = t, font = t.font, accent = t.accent, effects = if (Effect.PULSE in template.effects - effects) t.effects - Effect.PULSE else t.effects).let {
         when {
             t == Template.LYRIC_VIDEO -> it.with(theme)
             // The albums carry the colour, so the photo behind them gives its own away.

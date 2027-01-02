@@ -175,6 +175,8 @@ data class StudioState(
     val albums: List<AlbumCard?> = List(4) { null }, val front: Bitmap? = null, val cutting: Boolean = false,
     /** A file of the user that gives the song its sound, and whether the video will have sound at all. */
     val sound: Uri? = null, val voiced: Boolean = false,
+    /** Where that sound comes from when it is not [track] itself. The preview plays it too, so both are alike. */
+    val from: Track? = null,
     val renderer: StudioRenderer? = null, val opening: Boolean = false, val exporting: Float? = null,
 )
 
@@ -183,6 +185,8 @@ class StudioVm(private val app: App) : ViewModel() {
     private var cover: Bitmap? = null
     private var envelope: FloatArray? = null
     private var voice: Pcm? = null
+    /** The same song in a source that lets its sound be used, looked for once per song. */
+    private var twin: Pair<Track, Track?>? = null
     private var listening: Job? = null
     private var export: Job? = null
     private var drawn = 0
@@ -276,13 +280,18 @@ class StudioVm(private val app: App) : ViewModel() {
         listening?.cancel()
         envelope = null
         voice = null
-        state.update { it.copy(beat = Beat.LISTENING, voiced = false) }
+        state.update { it.copy(beat = Beat.LISTENING, voiced = false, from = null) }
         listening = viewModelScope.launch {
             val spec = state.value.spec
             val file = state.value.sound
             suspend fun part(from: Track, startMs: Long) = withTimeoutOrNull(25_000) { attempt { loadPart(app, from, startMs, spec.seconds) }.getOrNull() }
             fun at(url: String) = track.copy(streamUrl = url, lowUrl = "")
-            val real = part(if (file != null) at(file.toString()) else track, spec.startMs)
+            val from = when {
+                file != null -> at(file.toString()).copy(key = "LOCAL:$file", source = Source.LOCAL)
+                track.soundAllowed -> track
+                else -> (twin?.takeIf { it.first == track } ?: (track to attempt { app.library.soundFor(track) }.getOrNull()).also { twin = it }).second
+            }
+            val real = part(from ?: track, spec.startMs)
             if (file != null && real == null) app.messages.emit("Bagian ini tidak terbaca dari file itu. Pilih file atau bagian lain")
             envelope = real?.envelope()
             var beat = if (envelope != null) Beat.REAL else if (track.bpm > 0) Beat.TEMPO else Beat.SOFT
@@ -290,14 +299,16 @@ class StudioVm(private val app: App) : ViewModel() {
                 envelope = part(at(url), 5_000)?.envelope()
                 if (envelope != null) beat = Beat.SAMPLE
             }
-            voice = real.takeIf { file != null || track.soundAllowed }
-            state.update { it.copy(beat = beat, voiced = voice != null) }
+            voice = real.takeIf { from != null }
+            state.update { it.copy(beat = beat, voiced = voice != null, from = from.takeIf { voice != null && it != track }) }
             refresh()
         }
     }
 
     /** The user's own file of this song, for songs whose source keeps its sound to itself. */
     fun hear(file: Uri?) {
+        // The preview plays the file as well, and it stays in the history.
+        file?.let { runCatching { app.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
         state.update { it.copy(sound = file) }
         listen()
     }
@@ -388,8 +399,9 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
     LaunchedEffect(sent) { sent?.let { vm.choose(it); app.forStudio.value = null } }
     var moving by remember(calm) { mutableStateOf(!calm && Global.getFloat(context.contentResolver, Global.ANIMATOR_DURATION_SCALE, 1f) > 0f) }
     // The design and the real song run together: the song repeats the chosen part and the picture follows its position.
-    var together by remember(state.track?.key) { mutableStateOf(false) }
-    val heard = playing != null && playing.key == state.track?.key
+    val heardSong = state.from ?: state.track
+    var together by remember(heardSong?.key) { mutableStateOf(false) }
+    val heard = playing != null && playing.key == heardSong?.key
     val position = { if (video != null) app.videos.position.toLong() else link.position }
     fun goTo(ms: Long) { if (video != null) app.videos.wish = ms.toInt() else link.seek(ms) }
     LaunchedEffect(together && heard, spec.startMs, spec.seconds) {
@@ -439,7 +451,7 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
             }
         }
 
-        val song = state.track
+        val song = heardSong
         if (renderer != null && song != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             OutlinedButton({
                 if (together) { if (video != null) app.videos.wish = HOLD else link.pause() }
@@ -462,9 +474,10 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
                 OutlinedButton({ choosing = true }) { Text(if (state.track == null) "Pilih lagu" else "Ganti lagu") }
                 if (playing != null && playing.key != state.track?.key) TextButton({ vm.choose(playing) }) { Text("Pakai yang sedang diputar") }
             }
-            if (state.track != null && state.beat != Beat.LISTENING && (!state.voiced || state.sound != null)) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            if (state.track != null && state.beat != Beat.LISTENING && (!state.voiced || state.from != null)) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text(
-                    if (state.voiced) "Video memakai suara dari file pilihanmu, mulai dari bagian lagu yang sama."
+                    if (state.sound != null && state.voiced) "Pratinjau dan video memakai suara dari file pilihanmu, mulai dari bagian lagu yang sama."
+                    else if (state.from != null) "Pratinjau dan video memakai rekaman yang sama dari ${state.from?.source?.label}, karena sumber lagu ini tidak mengizinkan suaranya disalin."
                     else "Sumber lagu ini tidak mengizinkan suaranya disalin, jadi videonya tersimpan tanpa suara. Pilih file lagunya dari HP, atau tambahkan lagu resminya di TikTok atau Instagram mulai ${formatDuration(spec.startMs)}.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -518,8 +531,8 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
             }
             SectionTitle("Efek")
             FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // The card has no reflection to switch on.
-                (if (spec.template == Template.LYRIC_VIDEO) Effect.entries - Effect.REFLECTION else Effect.entries).forEach { e ->
+                // The card has no reflection to switch on; with albums, the beat has its own switch beside them.
+                (if (spec.template == Template.LYRIC_VIDEO) Effect.entries - Effect.REFLECTION else if (spec.template.kind == Kind.ALBUMS) Effect.entries - Effect.PULSE else Effect.entries).forEach { e ->
                     FilterChip(e in spec.effects, { vm.edit { it.copy(effects = if (e in it.effects) it.effects - e else it.effects + e) } }, { Text(e.label) })
                 }
             }
@@ -532,7 +545,7 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
             }
 
         }
-        if (renderer != null && part == Step.SAVE) ExportSection(state, vm)
+        if (renderer != null && part == Step.SAVE) ExportSection(state, vm) { sounds.launch(arrayOf("audio/*", "application/ogg")) }
     }
     if (choosing) ModalBottomSheet({ choosing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         val finder = viewModel { SearchVm(app) }
@@ -582,6 +595,10 @@ private fun AlbumsSection(state: StudioState, vm: StudioVm) {
                 Text(card?.title ?: if (first) state.spec.title else "Album ${i + 1}", Modifier.padding(start = 6.dp, top = 4.dp, end = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+    val beat = Effect.PULSE in state.spec.effects
+    Toggle("Ikut ketukan lagu", if (beat) "Album berdenyut di tiap ketukan" else "Album hanya bergerak pelan, tanpa ketukan", beat) { on ->
+        vm.edit { it.copy(effects = if (on) it.effects + Effect.PULSE else it.effects - Effect.PULSE) }
     }
     if (floating) {
         Toggle(
@@ -777,16 +794,21 @@ private fun Preview(renderer: StudioRenderer, spec: StudioSpec, moving: Boolean,
 }
 
 @Composable
-private fun ExportSection(state: StudioState, vm: StudioVm) {
+private fun ExportSection(state: StudioState, vm: StudioVm, onSound: () -> Unit) {
     val context = LocalContext.current
     val app = context.app
-    var format by rememberSaveable { mutableStateOf(Format.PNG) }
+    var format by rememberSaveable { mutableStateOf(Format.MP4) }
     // Android 8 and 9 have no permission-free gallery; there the user picks the place.
     val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.saveTo(uri, format)
     }
     SectionTitle("Simpan", if (format == Format.MP4) if (state.voiced) "Video ${state.spec.seconds} detik dengan suara lagunya" else "Video ${state.spec.seconds} detik tanpa suara" else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}")
     Chips(Format.entries, format, { it.label }) { format = it }
+    // Nobody should find out only afterwards that the video is silent.
+    if (format == Format.MP4 && !state.voiced && state.track != null && state.beat != Beat.LISTENING) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text("Suara lagu ini tidak boleh disalin, dan rekaman yang sama belum ditemukan di sumber lain. Pilih file lagunya dari HP supaya videonya bersuara.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onSound) { Text("Pilih file lagu") }
+    }
     val progress = state.exporting
     if (progress != null) Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         LinearProgressIndicator({ progress }, Modifier.weight(1f).semantics { contentDescription = "Mengekspor" })

@@ -67,15 +67,19 @@ class Library(private val context: Context, val http: Http, val dao: MusicDao, p
     /** The same song from another source, for when the current one stops working. */
     suspend fun findAlternative(track: Track): Track? = coroutineScope {
         if (track.source == Source.LOCAL) return@coroutineScope null
+        elsewhere(track, "${track.title} ${track.artist}").firstOrNull { it.matchKey() == track.matchKey() }
+    }
+
+    /** The same recording where its sound may go into a video: a file on this phone first, then a free licence. */
+    suspend fun soundFor(track: Track): Track? = dao.local().first().firstOrNull { it.canSoundLike(track) }
+        ?: songAsks(track).firstOrNull()?.let { ask -> elsewhere(track, ask).firstOrNull { it.canSoundLike(track) } }
+
+    private suspend fun elsewhere(track: Track, ask: String): List<Track> = coroutineScope {
         // Openverse is left out: its few daily searches belong to the user.
         val others = searchable(settings.flow.first()) - track.source - Source.OPENVERSE
         others.map { source ->
-            async {
-                withTimeoutOrNull(10_000) {
-                    attempt { search(source, "${track.title} ${track.artist}", 0).tracks }.getOrNull()
-                }.orEmpty()
-            }
-        }.awaitAll().flatten().firstOrNull { it.matchKey() == track.matchKey() }
+            async { withTimeoutOrNull(10_000) { attempt { search(source, ask, 0).tracks }.getOrNull() }.orEmpty() }
+        }.awaitAll().flatten()
     }
 
     suspend fun toggleLike(track: Track, liked: Boolean) {

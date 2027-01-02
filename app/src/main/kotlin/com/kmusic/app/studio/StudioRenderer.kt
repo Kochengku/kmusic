@@ -402,7 +402,7 @@ class StudioRenderer(
         val quiet = Color.argb(170, 255, 255, 255)
         label(card.title, 38f, 538f, 400f, 32f, Color.WHITE, bold = true)
         label(card.artist, 38f, 575f, 400f, 28f, quiet)
-        bars(446f, 560f, 40f, 24f, 5, quiet)
+        bars(446f, 560f, 40f, 24f, 5, quiet, calm = !has(Effect.PULSE))
         fun rail(x: Float, y: Float, w: Float, part: Float, thick: Float) {
             line.reset(Color.argb(70, 255, 255, 255), thick)
             drawLine(x, y, x + w, y, line)
@@ -650,13 +650,14 @@ class StudioRenderer(
         }
     }
 
-    private fun Canvas.bars(x: Float, bottom: Float, w: Float, height: Float, count: Int, color: Int) {
+    /** [calm] bars only sway and do not hear the song. */
+    private fun Canvas.bars(x: Float, bottom: Float, w: Float, height: Float, count: Int, color: Int, calm: Boolean = false) {
         val gap = w / count
         fill.reset(color)
         for (i in 0 until count) {
             // Each bar hears the song a moment later than its neighbour nearer the middle.
             val far = abs(i - (count - 1) / 2f) / count
-            val v = (0.12f + 0.88f * level(t - far * 0.9f) * (1f - far * 0.7f) * (0.75f + 0.25f * wave(8 + i % 3, i * 0.37f))).coerceIn(0.08f, 1f)
+            val v = if (calm) 0.5f + 0.35f * wave(4, i * 0.37f) else (0.12f + 0.88f * level(t - far * 0.9f) * (1f - far * 0.7f) * (0.75f + 0.25f * wave(8 + i % 3, i * 0.37f))).coerceIn(0.08f, 1f)
             val bw = gap * 0.55f
             drawRoundRect(x + i * gap, bottom - v * height, x + i * gap + bw, bottom, bw / 2, bw / 2, fill)
         }

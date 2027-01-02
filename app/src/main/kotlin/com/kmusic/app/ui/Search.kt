@@ -1,5 +1,7 @@
 package com.kmusic.app.ui
 
+import com.kmusic.app.data.enc
+import androidx.compose.ui.platform.LocalUriHandler
 import com.kmusic.app.data.Kind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -149,6 +151,10 @@ fun SearchScreen() {
         if (only && ready && pasted == null && state.query.isNotEmpty() && feed.ask == null) vm.videos.load(VideoAsk.Search(state.query))
     }
 
+    // Without searches left, the other sources answer by themselves.
+    val without = feed.spent && feed.videos.isEmpty()
+    LaunchedEffect(only, without) { if (only && without) filter = null }
+
     Column(Modifier.fillMaxSize().padding(sideInsets())) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
             item(key = "field") {
@@ -192,7 +198,13 @@ fun SearchScreen() {
                 }
                 videos(feed, vm.videos, state.query)
             }
-            if (filter == null && youtube && state.query.isNotEmpty() && pasted == null) {
+            if (filter == null && without) item(key = "yt-spent") {
+                val browser = LocalUriHandler.current
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Ini hasil dari sumber lain. Pencarian lagu populer kembali sekitar pukul 15.00 WIB.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton({ browser.openUri("https://www.youtube.com/results?search_query=${enc(state.query)}") }) { Text("Cari di web") }
+                }
+            } else if (filter == null && youtube && state.query.isNotEmpty() && pasted == null) {
                 item(key = "yt-head") {
                     SectionTitle("Lagu populer")
                     if (feed.ask == null) TextButton({ filter = Source.YOUTUBE }, Modifier.padding(horizontal = 8.dp)) { Text("Cari \"${state.query}\" di lagu populer") }

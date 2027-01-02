@@ -1,6 +1,7 @@
 package com.kmusic.app
 
 import com.kmusic.app.studio.stillAt
+import com.kmusic.app.studio.Effect
 import com.kmusic.app.studio.StudioSpec
 import com.kmusic.app.studio.Template
 import com.kmusic.app.player.Videos
@@ -172,6 +173,9 @@ class DataTest {
         assertEquals(1.25f, still.stillAt(), 0.001f)
         // The lyric video is still dark then, so its picture shows the next line.
         assertEquals(8.5f, still.with(Template.LYRIC_VIDEO).stillAt(), 0.001f)
+        val calm = StudioSpec(Template.FLOATING, effects = emptySet())
+        assertFalse(Effect.PULSE in calm.with(Template.AROUND).effects)
+        assertTrue(Effect.PULSE in StudioSpec(Template.FLOATING).with(Template.AROUND).effects)
     }
 
     @Test fun songsAreRecognised() {
@@ -181,6 +185,10 @@ class DataTest {
         assertEquals(listOf("kangen dewa 19", "kangen"), songAsks(song("Kangen", "Dewa 19", 300)))
         assertEquals("aespa whiplash", songAsks(song("aespa 에스파 'Whiplash' MV", "SMTOWN", 183)).last())
         assertTrue(clip.isSong("Kangen", "Dewa 19") && clip.isSong("Dewa 19 - Kangen (Lyrics)", "Dewa 19"))
+        val file = Track("LOCAL:x", Source.LOCAL, "Kangen", "Dewa 19", "", durationMs = clip.durationMs + 1_000)
+        assertTrue(file.canSoundLike(clip))
+        assertFalse(file.copy(durationMs = clip.durationMs + 5_000).canSoundLike(clip) || file.copy(artist = "Tiara").canSoundLike(clip) || file.copy(source = Source.AUDIUS).canSoundLike(clip))
+        assertEquals("dewa 19", plainQuery("  Dewa   19 "))
         assertFalse(clip.isSong("Kangen", "Tiara") || clip.isSong("Kangen Band", "Dewa 19") || clip.isSong("", "Dewa 19"))
         val found = JSONObject("""{"items":[
             {"trackName":"Kangen","artistName":"Orang Lain","duration":300,"syncedLyrics":"[00:01.00]salah","plainLyrics":"salah"},

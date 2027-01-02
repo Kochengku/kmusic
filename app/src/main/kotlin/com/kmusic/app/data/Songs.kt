@@ -48,3 +48,6 @@ fun pickRelease(found: List<JSONObject>, track: Track): Release? =
 
 /** Whether its sound may be put under a picture: the user's own files and licences that allow adaptations. */
 val Track.soundAllowed get() = source == Source.LOCAL || license.startsWith("CC") && "ND" !in license || license.contains("public domain", ignoreCase = true) || license.contains("domain publik", ignoreCase = true)
+
+/** The same recording with a sound that may be used. Another length is another version, and its words would come at the wrong time. */
+fun Track.canSoundLike(song: Track) = soundAllowed && durationMs > 0 && abs(durationMs - song.durationMs) < 3_000 && song.isSong(title, artist)

@@ -30,8 +30,10 @@ class Http(private val context: Context) {
         .addNetworkInterceptor { chain ->
             val response = chain.proceed(chain.request())
             if (!response.isSuccessful) return@addNetworkInterceptor response
-            // Openverse allows 10 anonymous searches a day, and YouTube 100 per key, so their answers stay fresh for a day.
-            val age = if (chain.request().url.host in setOf("api.openverse.org", "www.googleapis.com")) 86_400 else 900
+            // Openverse allows 10 anonymous searches a day, and YouTube 100 per key for all users together. So their answers
+            // stay for a day, and searches of YouTube until their folder goes, which is a week at most.
+            val url = chain.request().url
+            val age = if (url.encodedPath == "/youtube/v3/search") 604_800 else if (url.host in setOf("api.openverse.org", "www.googleapis.com")) 86_400 else 900
             response.newBuilder().removeHeader("Pragma").removeHeader("Vary")
                 .header("Cache-Control", "max-age=$age").build()
         }

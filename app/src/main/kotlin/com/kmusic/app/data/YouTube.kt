@@ -44,6 +44,9 @@ sealed interface VideoAsk {
     data class Trending(val region: String) : VideoAsk
 }
 
+/** Few letters or spaces more are the same search, and the answer is already here. */
+fun plainQuery(q: String) = q.trim().lowercase().split(Regex("\\s+")).joinToString(" ")
+
 class YouTubeError(message: String, val quota: Boolean = false) : IOException(message)
 
 /**
@@ -71,23 +74,33 @@ class YouTube(private val http: Http, private val key: suspend () -> String) {
             is VideoAsk.Trending -> get("videos?part=snippet,contentDetails,status&chart=mostPopular&videoCategoryId=10&regionCode=${enc(ask.region)}&maxResults=50$token")
                 // Whole songs only: no shorts, no live radio, no hour-long mixes.
                 .let { VideoPage(youtubeVideos(it).filter { v -> v.durationMs in 60_000..600_000 }, it.optString("nextPageToken")) }
-            is VideoAsk.Search -> {
-                // This phrase stands in the description of every cover-only recording.
-                val words = if (ask.kind == Kind.SONGS) "${ask.query} \"provided to youtube by\"" else ask.query
-                val q = "search?part=snippet&maxResults=25&q=${enc(words)}$token"
-                if (ask.kind == Kind.PLAYLISTS) get("$q&type=playlist").let { VideoPage(youtubePlaylists(it), it.optString("nextPageToken")) }
-                else {
-                    val found = get("$q&type=video&videoCategoryId=10&videoEmbeddable=true&videoSyndicated=true")
-                    val ids = found.optJSONArray("items").objects().mapNotNull { it.optJSONObject("id")?.optString("videoId") }.filter { it.isNotEmpty() }
-                    // Durations are not part of a search answer. YouTube's own order is kept.
-                    val details = if (ids.isEmpty()) emptyMap()
-                    else youtubeVideos(get("videos?part=snippet,contentDetails,status&id=${ids.joinToString(",")}")).associateBy { it.id }
-                    VideoPage(
-                        ids.mapNotNull(details::get).filter { it.durationMs !in 1..59_999 }.let { l -> if (ask.kind == Kind.SONGS) l.sortedByDescending { it.coverOnly } else l },
-                        found.optString("nextPageToken"),
-                    )
-                }
+            is VideoAsk.Search -> try { search(ask, token) } catch (e: YouTubeError) {
+                if (!e.quota || page.isNotEmpty() || ask.kind == Kind.PLAYLISTS) throw e
+                // Charts are not searches and go on working, so at least the songs of today can still be found.
+                val words = plainQuery(ask.query).split(' ')
+                listOf("ID", "KR", "US").flatMap { region -> attempt { load(VideoAsk.Trending(region), "").videos }.getOrDefault(emptyList()) }
+                    .distinctBy { it.id }.filter { v -> words.all { it in "${v.title} ${v.channel}".lowercase() } }
+                    .ifEmpty { throw e }.let { VideoPage(it, "") }
             }
+        }
+    }
+
+    private suspend fun search(ask: VideoAsk.Search, token: String): VideoPage {
+        // This phrase stands in the description of every cover-only recording.
+        val query = plainQuery(ask.query)
+        val words = if (ask.kind == Kind.SONGS) "$query \"provided to youtube by\"" else query
+        val q = "search?part=snippet&maxResults=25&q=${enc(words)}$token"
+        return if (ask.kind == Kind.PLAYLISTS) get("$q&type=playlist").let { VideoPage(youtubePlaylists(it), it.optString("nextPageToken")) }
+        else {
+            val found = get("$q&type=video&videoCategoryId=10&videoEmbeddable=true&videoSyndicated=true")
+            val ids = found.optJSONArray("items").objects().mapNotNull { it.optJSONObject("id")?.optString("videoId") }.filter { it.isNotEmpty() }
+            // Durations are not part of a search answer. YouTube's own order is kept.
+            val details = if (ids.isEmpty()) emptyMap()
+            else youtubeVideos(get("videos?part=snippet,contentDetails,status&id=${ids.joinToString(",")}")).associateBy { it.id }
+            VideoPage(
+                ids.mapNotNull(details::get).filter { it.durationMs !in 1..59_999 }.let { l -> if (ask.kind == Kind.SONGS) l.sortedByDescending { it.coverOnly } else l },
+                found.optString("nextPageToken"),
+            )
         }
     }
 
