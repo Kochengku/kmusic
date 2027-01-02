@@ -38,7 +38,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +61,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -72,6 +75,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.PrimaryTabRow
@@ -140,8 +145,15 @@ import com.kmusic.app.studio.StudioSpec
 import com.kmusic.app.studio.Template
 import com.kmusic.app.studio.Theme
 import com.kmusic.app.studio.AlbumCard
+import com.kmusic.app.studio.CardStyle
+import com.kmusic.app.studio.LIVE_SECONDS
+import com.kmusic.app.studio.Layout
+import com.kmusic.app.studio.MAX_SEATS
+import com.kmusic.app.studio.Motion
+import com.kmusic.app.studio.People
+import com.kmusic.app.studio.exportLive
+import com.kmusic.app.studio.findPeople
 import com.kmusic.app.studio.Kind
-import com.kmusic.app.studio.cutOut
 import com.kmusic.app.studio.blankCover
 import com.kmusic.app.studio.exportImage
 import com.kmusic.app.studio.exportVideo
@@ -171,8 +183,8 @@ data class StudioState(
     val spec: StudioSpec = StudioSpec(), val photo: Bitmap? = null, val track: Track? = null, val beat: Beat = Beat.NONE,
     /** The whole song's lyrics, and the ones shown in this clip as the user sees and edits them. */
     val song: List<LyricLine> = emptyList(), val words: String = "", val seeking: Boolean = false,
-    /** The four places for albums, and the people cut out of the photo; [cutting] while that is being done. */
-    val albums: List<AlbumCard?> = List(4) { null }, val front: Bitmap? = null, val cutting: Boolean = false,
+    /** The album box being edited, and the people cut out of the photo; [cutting] while that is being done. */
+    val picked: Int? = null, val front: Bitmap? = null, val cutting: Boolean = false,
     /** A file of the user that gives the song its sound, and whether the video will have sound at all. */
     val sound: Uri? = null, val voiced: Boolean = false,
     /** Where that sound comes from when it is not [track] itself. The preview plays it too, so both are alike. */
@@ -185,6 +197,7 @@ class StudioVm(private val app: App) : ViewModel() {
     private var cover: Bitmap? = null
     private var envelope: FloatArray? = null
     private var voice: Pcm? = null
+    private var people: People? = null
     /** The same song in a source that lets its sound be used, looked for once per song. */
     private var twin: Pair<Track, Track?>? = null
     private var listening: Job? = null
@@ -208,13 +221,29 @@ class StudioVm(private val app: App) : ViewModel() {
 
     private suspend fun renderer(photo: Bitmap): StudioRenderer {
         val now = state.value
-        return withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope, now.albums, now.front) }
+        return withContext(Dispatchers.Default) { StudioRenderer(app, photo, cover, envelope, now.front) }
     }
 
-    /** Fills or empties one of the four places. */
-    fun place(slot: Int, card: AlbumCard?) {
-        state.update { it.copy(albums = it.albums.toMutableList().apply { set(slot, card) }) }
-        viewModelScope.launch { refresh() }
+    /** Fills or empties a box. */
+    fun place(slot: Int, card: AlbumCard?) = edit { spec -> spec.withSeat(slot) { it.copy(card = card) } }
+
+    fun pick(slot: Int?) = state.update { it.copy(picked = slot) }
+
+    fun addSeat() {
+        edit { it.withNewSeat() }
+        pick(state.value.spec.seats.lastIndex)
+    }
+
+    fun removeSeat(slot: Int) = state.update { it.copy(picked = null, spec = it.spec.copy(seats = it.spec.seats.filterIndexed { i, _ -> i != slot })) }
+
+    /** Cuts the people out again with the edge the user chose. */
+    fun recut() = viewModelScope.launch {
+        val photo = state.value.photo ?: return@launch
+        val spec = state.value.spec
+        val front = withContext(Dispatchers.Default) { people?.cut(photo, spec.cutEdge, spec.cutSoft) }
+        if (state.value.photo !== photo) return@launch
+        state.update { it.copy(front = front) }
+        refresh()
     }
 
     fun place(slot: Int, found: Release) = viewModelScope.launch {
@@ -243,10 +272,11 @@ class StudioVm(private val app: App) : ViewModel() {
             if (photo == null) return@launch app.messages.emit("Foto ini tidak bisa dibuka")
             state.update { it.copy(front = null, cutting = true) }
             refresh()
-            val front = withContext(Dispatchers.Default) { runCatching { cutOut(app, photo) }.onFailure { Log.w("Kmusic", "cut out", it) }.getOrNull() }
+            val found = withContext(Dispatchers.Default) { runCatching { findPeople(app, photo) }.onFailure { Log.w("Kmusic", "cut out", it) }.getOrNull() }
             if (state.value.photo !== photo) return@launch
-            state.update { it.copy(front = front, cutting = false) }
-            refresh()
+            people = found
+            recut().join()
+            state.update { it.copy(cutting = false) }
         }
     }
 
@@ -358,6 +388,7 @@ class StudioVm(private val app: App) : ViewModel() {
             attempt {
                 val renderer = renderer(photo)
                 if (format == Format.MP4) exportVideo(renderer, now.spec, withContext(Dispatchers.Default) { voice?.toAac() }, file) { p -> state.update { it.copy(exporting = p) } }
+                else if (format == Format.LIVE) exportLive(renderer, now.spec, voice, file) { p -> state.update { it.copy(exporting = p) } }
                 else exportImage(renderer, now.spec, now.spec.stillAt(), format, file)
                 done(file)
             }.onFailure {
@@ -575,40 +606,80 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
     }
 }
 
+private val SeatSizes = 0.25f..1.5f
+
 /** The steps of the editor, one on the page at a time. */
 private enum class Step(val label: String) { SONG("Lagu"), WORDS("Lirik"), STYLE("Gaya"), LOOK("Tampilan"), SAVE("Simpan") }
 
-/** Four places for albums: found by name, or a picture of the user's own. */
+/** Boxes for albums: found by name, or a picture of the user's own, at any place. */
 @Composable
 private fun AlbumsSection(state: StudioState, vm: StudioVm) {
     var open by rememberSaveable { mutableStateOf<Int?>(null) }
-    val floating = state.spec.template == Template.FLOATING
-    SectionTitle("Album", "Tekan satu kotak untuk mencari sampulnya atau mengunggah sendiri")
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        state.albums.forEachIndexed { i, card ->
-            Column(Modifier.weight(1f).clip(CoverShape).clickable(onClickLabel = "Ganti album") { open = i }) {
-                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(CoverShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+    val spec = state.spec
+    SectionTitle("Album", "Geser kotaknya di pratinjau. Cubit untuk mengubah ukuran dan kemiringannya")
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(spec.seats) { i, seat ->
+            val card = seat.card
+            val on = state.picked == i
+            Column(Modifier.width(68.dp).clip(CoverShape).selectable(on) { vm.pick(i); if (card == null) open = i }) {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(1f).clip(CoverShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .then(if (on) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CoverShape) else Modifier), contentAlignment = Alignment.Center,
+                ) {
                     if (card != null) Image(card.picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Glyph(R.drawable.ic_add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else Glyph(R.drawable.ic_search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                val first = floating && i == 0 && card == null && state.track != null
-                Text(card?.title ?: if (first) state.spec.title else "Album ${i + 1}", Modifier.padding(start = 6.dp, top = 4.dp, end = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                val first = spec.template == Template.FLOATING && i == 0 && card == null && state.track != null
+                Text(card?.title ?: if (first) spec.title else "Album ${i + 1}", Modifier.padding(horizontal = 4.dp, vertical = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (spec.seats.size < MAX_SEATS) item {
+            Column(Modifier.width(68.dp).clip(CoverShape).clickable { vm.addSeat() }) {
+                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(CoverShape).border(1.dp, MaterialTheme.colorScheme.outline, CoverShape), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_add, null) }
+                Text("Tambah", Modifier.padding(horizontal = 4.dp, vertical = 4.dp), maxLines = 1, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
+    val picked = state.picked?.takeIf { it < spec.seats.size }
+    if (picked != null) {
+        val seat = spec.seats[picked]
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ open = picked }) { Text(if (seat.card == null) "Pilih sampul" else "Ganti sampul") }
+            TextButton({ vm.removeSeat(picked) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Hapus kotak") }
+        }
+        if (spec.drawn(picked)) {
+            Adjust("Kiri dan kanan", seat.x, -100f..1180f) { v -> vm.edit { it.withSeat(picked) { s -> s.copy(x = v) } } }
+            Adjust("Atas dan bawah", seat.y, -100f..2020f) { v -> vm.edit { it.withSeat(picked) { s -> s.copy(y = v) } } }
+            Adjust("Ukuran kotak", seat.size, SeatSizes) { v -> vm.edit { it.withSeat(picked) { s -> s.copy(size = v) } } }
+            Adjust("Hadap kiri kanan", seat.turn, -60f..60f) { v -> vm.edit { it.withSeat(picked) { s -> s.copy(turn = v) } } }
+            Adjust("Kemiringan", seat.lean, -90f..90f) { v -> vm.edit { it.withSeat(picked) { s -> s.copy(lean = v) } } }
+        }
+    }
+    SectionTitle("Gaya kotak")
+    Chips(CardStyle.entries, spec.cardStyle, { it.label }) { c -> vm.edit { it.copy(cardStyle = c) } }
+    SectionTitle("Gerakan")
+    Chips(Motion.entries, spec.motion, { it.label }) { m -> vm.edit { it.copy(motion = m) } }
+    SectionTitle("Susunan", "Menata ulang semua kotak sekaligus")
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(Layout.entries) { l -> AssistChip({ vm.edit { it.arranged(l) } }, { Text(l.label) }) }
+    }
     val beat = Effect.PULSE in state.spec.effects
-    Toggle("Ikut ketukan lagu", if (beat) "Album berdenyut di tiap ketukan" else "Album hanya bergerak pelan, tanpa ketukan", beat) { on ->
+    Toggle("Ikut ketukan lagu", if (beat) "Album berdenyut di tiap ketukan" else "Album hanya memakai gerakan pilihanmu, tanpa ketukan", beat) { on ->
         vm.edit { it.copy(effects = if (on) it.effects + Effect.PULSE else it.effects - Effect.PULSE) }
     }
-    if (floating) {
+    if (spec.template == Template.FLOATING) {
         Toggle(
             "Orang di depan album",
             if (state.cutting) "Memisahkan orang dari latarnya" else if (state.photo == null) "Pilih foto yang ada orangnya" else if (state.front == null) "Tidak ada orang yang terlihat di foto ini" else "Orang di fotomu berdiri di depan kartu dan tetap berwarna",
             state.spec.front && state.front != null,
         ) { on -> if (state.front != null) vm.edit { it.copy(front = on) } }
+        if (spec.front && state.front != null) {
+            Adjust("Rapatkan potongan", spec.cutEdge, -1f..1f, { vm.recut() }) { v -> vm.edit { it.copy(cutEdge = v) } }
+            Adjust("Haluskan tepi", spec.cutSoft, 0f..1f, { vm.recut() }) { v -> vm.edit { it.copy(cutSoft = v) } }
+        }
         MakerField(state.spec.maker, vm)
     }
-    open?.let { AlbumSheet(it, state.albums[it], vm) { open = null } }
+    open?.takeIf { it < spec.seats.size }?.let { AlbumSheet(it, spec.seats[it].card, vm) { open = null } }
 }
 
 @Composable
@@ -750,10 +821,10 @@ private fun <T> Chips(all: List<T>, selected: T, label: (T) -> String, onPick: (
     }
 
 @Composable
-private fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) =
+private fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onDone: (() -> Unit)? = null, onChange: (Float) -> Unit) =
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(140.dp), style = MaterialTheme.typography.bodyMedium)
-        Slider(value, onChange, Modifier.weight(1f).semantics { contentDescription = label }, valueRange = range)
+        Slider(value, onChange, Modifier.weight(1f).semantics { contentDescription = label }, valueRange = range, onValueChangeFinished = onDone)
     }
 
 @Composable
@@ -762,6 +833,8 @@ private fun Preview(renderer: StudioRenderer, spec: StudioSpec, moving: Boolean,
     val heard by rememberUpdatedState(song)
     val start by rememberUpdatedState(spec.startMs)
     val length by rememberUpdatedState(spec.seconds)
+    /** What the fingers are on: a box for an album, or the photo. */
+    var held by remember { mutableStateOf<Int?>(null) }
     val lifecycle = LocalLifecycleOwner.current
     if (moving) LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -781,11 +854,27 @@ private fun Preview(renderer: StudioRenderer, spec: StudioSpec, moving: Boolean,
     Canvas(
         Modifier.heightIn(max = 360.dp).aspectRatio(spec.shape.width.toFloat() / spec.shape.height, matchHeightConstraintsFirst = spec.shape == Shape.STORY)
             .clip(CardShape).semantics { contentDescription = "Pratinjau desain ${spec.template.label}" }
+            .pointerInput(spec.template.kind) {
+                if (vm.state.value.spec.template.kind == Kind.ALBUMS) awaitEachGesture {
+                    val at = awaitFirstDown(requireUnconsumed = false).position
+                    held = vm.state.value.spec.seatAt(at.x / size.width, at.y / size.height)
+                } else held = null
+            }
             .pointerInput(spec.template == Template.LYRIC_VIDEO) {
                 // There is no photo to move in the lyric video, so a swipe scrolls the page.
-                if (vm.state.value.spec.template != Template.LYRIC_VIDEO) detectDragGestures { change, by ->
-                    change.consume()
-                    vm.edit { it.copy(photoX = (it.photoX + by.x / size.width * 2).coerceIn(-1f, 1f), photoY = (it.photoY + by.y / size.height * 2).coerceIn(-1f, 1f)) }
+                if (vm.state.value.spec.template != Template.LYRIC_VIDEO) detectTransformGestures { _, by, zoom, turn ->
+                    val box = held
+                    if (box != null) vm.pick(box)
+                    vm.edit { spec ->
+                        if (box == null) spec.copy(
+                            photoX = (spec.photoX + by.x / size.width * 2).coerceIn(-1f, 1f), photoY = (spec.photoY + by.y / size.height * 2).coerceIn(-1f, 1f), zoom = (spec.zoom * zoom).coerceIn(1f, 3f),
+                        ) else spec.withSeat(box) {
+                            it.copy(
+                                x = (it.x + by.x / size.width * 1080f).coerceIn(-100f, 1180f), y = (it.y + by.y / size.height * 1920f).coerceIn(-100f, 2020f),
+                                size = (it.size * zoom).coerceIn(SeatSizes), lean = (it.lean + turn).coerceIn(-90f, 90f),
+                            )
+                        }
+                    }
                 }
             },
     ) {
@@ -802,11 +891,19 @@ private fun ExportSection(state: StudioState, vm: StudioVm, onSound: () -> Unit)
     val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.saveTo(uri, format)
     }
-    SectionTitle("Simpan", if (format == Format.MP4) if (state.voiced) "Video ${state.spec.seconds} detik dengan suara lagunya" else "Video ${state.spec.seconds} detik tanpa suara" else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}")
+    SectionTitle(
+        "Simpan",
+        if (format.moves) (if (format == Format.LIVE) "Foto bergerak $LIVE_SECONDS detik" else "Video ${state.spec.seconds} detik") + if (state.voiced) " dengan suara lagunya" else " tanpa suara"
+        else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}",
+    )
     Chips(Format.entries, format, { it.label }) { format = it }
     // Nobody should find out only afterwards that the video is silent.
-    if (format == Format.MP4 && !state.voiced && state.track != null && state.beat != Beat.LISTENING) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text("Suara lagu ini tidak boleh disalin, dan rekaman yang sama belum ditemukan di sumber lain. Pilih file lagunya dari HP supaya videonya bersuara.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (format == Format.LIVE) Text(
+        "Tersimpan sebagai satu foto yang bergerak saat ditekan, dalam format foto bergerak Android. Untuk iPhone, kirim lewat Google Foto lalu simpan dari sana.",
+        Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (format.moves && !state.voiced && state.track != null && state.beat != Beat.LISTENING) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text("Suara lagu ini tidak boleh disalin, dan rekaman yang sama belum ditemukan di sumber lain. Pilih file lagunya dari HP supaya hasilnya bersuara.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onSound) { Text("Pilih file lagu") }
     }
     val progress = state.exporting

@@ -1063,7 +1063,7 @@ def large_text():
 # studio
 
 def saved_files(kind):
-    ext, folder = ("mp4", "Movies") if kind == "Video MP4" else (kind.lower(), "Pictures")
+    ext, folder = {"Video MP4": ("mp4", "Movies"), "Foto Live": ("MP.jpg", "Pictures")}.get(kind, (kind.lower(), "Pictures"))
     return set(sh(f"ls /sdcard/{folder}/Kmusic/*.{ext} 2>/dev/null").split())
 
 
@@ -1373,6 +1373,52 @@ def studio_floating():
     return "three albums found, beat off, person in front, saved as PNG and MP4"
 
 
+def studio_boxes():
+    """Boxes can be added, removed, dragged in the preview and dressed differently."""
+    step("Gaya")
+    scroll_to("Tambah"); tap("Tambah")
+    wait("Album 5")
+    scroll_to("Hapus kotak"); tap("Hapus kotak")
+    assert not find("Album 5"), "the box is still there"
+    show_preview()
+    shot("boxes_before")
+    x1, y1, x2, y2 = wait("Pratinjau desain", exact=False)[2]
+    at = lambda x, y: f"{int(x1 + (x2 - x1) * x)} {int(y1 + (y2 - y1) * y)}"
+    sh(f"input swipe {at(0.8, 0.36)} {at(0.5, 0.2)} 900")
+    time.sleep(1)
+    shot("boxes_dragged")
+    note = save_templates(["Sampul tebal", "Polaroid", "Kaca", "Piringan hitam", "CD", "Neon"], head="Gaya kotak")
+    step("Gaya")
+    scroll_to("Melingkar"); tap("Melingkar")
+    scroll_to("Rapatkan potongan")
+    shot("boxes_person")
+    show_preview()
+    shot("boxes_ring")
+    return note.replace("templates", "box styles")
+
+
+def studio_live_photo():
+    """One file that exiftool, which knows Google's and Samsung's formats, reads as a photo with a video."""
+    took = export("Foto Live", 150)
+    shot("live")
+    path = sorted(saved_files("Foto Live"))[-1]
+    adb("pull", path, f"{OUT}/live.MP.jpg", timeout=120)
+    tags = subprocess.run(["exiftool", "-a", "-G1", "-s", f"{OUT}/live.MP.jpg"], capture_output=True, text=True).stdout
+    with open(f"{OUT}/live_tags.txt", "w") as f:
+        f.write(tags)
+    length = int(re.search(r"DirectoryItemLength\s*: 0, (\d+)", tags).group(1))
+    with open(f"{OUT}/live.MP.jpg", "rb") as f:
+        data = f.read()
+    with open(f"{OUT}/live.mp4", "wb") as f:
+        f.write(data[-length:])
+    assert re.search(r"MotionPhoto\s*: 1", tags) and "Samsung" in tags, tags[-1500:]
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration", "-of", "json", f"{OUT}/live.mp4"], capture_output=True, text=True).stdout)["streams"]
+    video = next(s for s in info if s["codec_name"] == "h264")
+    assert 2.8 < float(video["duration"]) < 3.2, info
+    assert any(s["codec_name"] == "aac" for s in info), f"no sound: {info}"
+    return f"{len(data) // 1024} KB, {video['width']}x{video['height']}, {float(video['duration']):.1f} s with sound, in {took:.0f} s"
+
+
 def studio_share():
     scroll_to("Bagikan"); tap("PNG"); tap("Bagikan")
     time.sleep(5)
@@ -1395,7 +1441,7 @@ GROUPS = {
     "studio-1": [local_file, studio_open, templates_1],
     "studio-2": [local_file, studio_open, templates_2],
     "studio-3": [local_file, studio_themes],
-    "studio-4": [local_file, studio_song, studio_floating],
+    "studio-4": [local_file, studio_song, studio_floating, studio_boxes, studio_live_photo],
 }
 
 adb("wait-for-device")

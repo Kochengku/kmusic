@@ -28,7 +28,14 @@ import kotlin.math.sqrt
 
 enum class Format(val label: String, val mime: String, val ext: String) {
     PNG("PNG", "image/png", "png"), JPG("JPG", "image/jpeg", "jpg"), MP4("Video MP4", "video/mp4", "mp4"),
+    /** Galleries look for this ending. */
+    LIVE("Foto Live", "image/jpeg", "MP.jpg");
+
+    val moves get() = this == MP4 || this == LIVE
 }
+
+/** As long as phones make them themselves. */
+const val LIVE_SECONDS = 3
 
 /** A picture shows the design while a line is fully there, not between two lines. */
 fun StudioSpec.stillAt(): Float {
@@ -48,10 +55,10 @@ suspend fun exportImage(renderer: StudioRenderer, spec: StudioSpec, seconds: Flo
         bitmap.recycle()
     }
 
-/** One loop at 720p, with the sound of its part of the song when there is any. Frames are drawn by the GPU straight into the hardware encoder. */
-suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, sound: Sound?, out: File, onProgress: (Float) -> Unit) =
+/** One loop at 720p, or [seconds] of it beginning at [from], with the sound of its part of the song when there is any. Frames are drawn by the GPU straight into the hardware encoder. */
+suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, sound: Sound?, out: File, from: Float = 0f, seconds: Int = spec.seconds, onProgress: (Float) -> Unit) =
     withContext(Dispatchers.Default) {
-        val frames = spec.seconds * FPS
+        val frames = seconds * FPS
         val w = 720
         val h = spec.shape.height * w / spec.shape.width
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
@@ -100,7 +107,7 @@ suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, sound: Sound
                     ensureActive()
                     val canvas = surface.lockHardwareCanvas()
                     try {
-                        renderer.draw(canvas, w, h, frame / FPS.toFloat(), spec)
+                        renderer.draw(canvas, w, h, from + frame / FPS.toFloat(), spec)
                     } finally {
                         surface.unlockCanvasAndPost(canvas)
                     }
@@ -123,6 +130,46 @@ suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, sound: Sound
             muxer.release()
         }
     }
+
+/** A photo that moves and sounds when it is held, with its still moment in the middle. */
+suspend fun exportLive(renderer: StudioRenderer, spec: StudioSpec, voice: Pcm?, out: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.Default) {
+    val still = spec.stillAt()
+    val from = (still - LIVE_SECONDS / 2f).coerceIn(0f, (spec.seconds - LIVE_SECONDS).toFloat())
+    val clip = File(out.path + ".mp4")
+    try {
+        exportVideo(renderer, spec, voice?.cut(from, LIVE_SECONDS)?.toAac(), clip, from, LIVE_SECONDS, onProgress)
+        exportImage(renderer, spec, still, Format.JPG, out)
+        out.writeBytes(livePhoto(out.readBytes(), clip.readBytes(), ((still - from) * 1_000_000).toLong()))
+    } finally {
+        clip.delete()
+    }
+}
+
+/**
+ * Joins a JPEG and an MP4 into a Motion Photo 1.0 (developer.android.com/media/platform/motion-photo-format). The MicroVideo fields are for
+ * older galleries, the blocks around the video are Samsung's own way to say the same.
+ */
+fun livePhoto(still: ByteArray, video: ByteArray, stillUs: Long): ByteArray {
+    fun block(id: Int, name: String) = ByteBuffer.allocate(8 + name.length).order(ByteOrder.LITTLE_ENDIAN).put(byteArrayOf(0, 0, id.toByte(), 0x0A)).putInt(name.length).put(name.toByteArray()).array()
+    val head = block(0x30, "MotionPhoto_Data")
+    val version = block(0x31, "MotionPhoto_Version") + "mpv3".toByteArray()
+    val index = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).put("SEFH".toByteArray()).putInt(107).putInt(2)
+        .put(head, 0, 4).putInt(head.size + video.size + version.size).putInt(head.size + video.size)
+        .put(version, 0, 4).putInt(version.size).putInt(version.size)
+        .putInt(36).put("SEFT".toByteArray()).array()
+    val length = video.size + version.size + index.size // counted from the end of the file
+    val xmp = """<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about=""
+ xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/"
+ GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1" GCamera:MotionPhotoPresentationTimestampUs="$stillUs"
+ GCamera:MicroVideo="1" GCamera:MicroVideoVersion="1" GCamera:MicroVideoOffset="$length" GCamera:MicroVideoPresentationTimestampUs="$stillUs">
+<Container:Directory><rdf:Seq>
+<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary" Item:Length="0" Item:Padding="${head.size}"/></rdf:li>
+<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="video/mp4" Item:Semantic="MotionPhoto" Item:Length="$length" Item:Padding="0"/></rdf:li>
+</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>"""
+    val body = "http://ns.adobe.com/xap/1.0/\u0000$xmp".toByteArray()
+    val segment = ByteBuffer.allocate(4).putShort(0xFFE1.toShort()).putShort((body.size + 2).toShort()).array() + body
+    return still.copyOf(2) + segment + still.copyOfRange(2, still.size) + head + video + version + index
+}
 
 /** Puts a finished file in the gallery. No storage permission is needed from Android 10 on. */
 @RequiresApi(29)
@@ -150,6 +197,12 @@ suspend fun saveToGallery(context: Context, file: File, format: Format): Uri = w
 
 /** Decoded sound of one part of a song; the channels take turns in [data]. */
 class Pcm(val rate: Int, val channels: Int, val data: ShortArray)
+
+fun Pcm.cut(from: Float, seconds: Int): Pcm? {
+    val start = (from * rate).toInt() * channels
+    val end = minOf(data.size, start + seconds * rate * channels)
+    return if (start >= end) null else Pcm(rate, channels, data.copyOfRange(start, end))
+}
 
 /** Loudness 30 times a second scaled to 0..1, so frames can move with the real music. */
 fun Pcm.envelope(): FloatArray? {

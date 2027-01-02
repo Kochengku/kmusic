@@ -1,10 +1,14 @@
-Kmusic 1.4.1 membuat video dari lagu populer bisa bersuara, album yang bergerak tanpa ketukan, dan pencarian lagu populer yang lebih awet.
+Kmusic 1.4.1 membuat album melayang bisa kamu tata sendiri, hasilnya bisa disimpan sebagai foto live, dan video dari lagu populer bisa bersuara.
 
 **Yang baru**
 
 - Suara di video: kalau sumber lagunya tidak mengizinkan suaranya disalin, Studio otomatis mencari rekaman yang sama di file HP-mu dan di sumber berlisensi bebas. Kalau ketemu, pratinjau dan videonya memakai suara yang sama.
 - Kalau belum ketemu, tab Simpan memberi tahu sebelum videonya dibuat. Tekan "Pilih file lagu" untuk memberi suara dari HP.
-- Album melayang: sakelar "Ikut ketukan lagu" di tab Gaya. Kalau dimatikan, kartunya hanya melayang pelan.
+- Album melayang: geser kotaknya langsung di pratinjau, cubit untuk mengubah ukuran dan kemiringannya, tambah sampai delapan kotak atau hapus yang tidak perlu.
+- Tujuh gaya kotak: Pemutar, Sampul tebal, Polaroid, Kaca, Piringan hitam, CD, dan Neon. Ada juga enam gerakan dan lima susunan siap pakai.
+- Potongan orang jauh lebih rapi, terutama rambut dan lengan. Atur sendiri dengan "Rapatkan potongan" dan "Haluskan tepi".
+- Foto Live: pilihan baru di tab Simpan. Hasilnya satu foto yang bergerak tiga detik dengan suara lagunya.
+- Album melayang: sakelar "Ikut ketukan lagu" di tab Gaya. Kalau dimatikan, kartunya hanya memakai gerakan pilihanmu.
 - Video MP4 sekarang menjadi pilihan pertama di tab Simpan.
 
 **Yang diperbaiki**
@@ -14,6 +18,7 @@ Kmusic 1.4.1 membuat video dari lagu populer bisa bersuara, album yang bergerak 
 
 **Yang perlu diketahui**
 
+- Foto Live memakai format foto bergerak Android (Google dan Samsung). iPhone memakai format lain: kirim lewat Google Foto, lalu simpan dari sana. Tidak semua media sosial memutar gerakannya; untuk itu pakai Video MP4.
 - Banyak lagu populer tidak punya rekaman berlisensi bebas. Untuk lagu seperti itu, videonya tersimpan tanpa suara sampai kamu memilih file lagunya, atau menambahkan lagu resminya di TikTok atau Instagram.
 
 **Memasang**

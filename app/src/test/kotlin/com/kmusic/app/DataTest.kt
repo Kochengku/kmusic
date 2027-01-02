@@ -4,6 +4,13 @@ import com.kmusic.app.studio.stillAt
 import com.kmusic.app.studio.Effect
 import com.kmusic.app.studio.StudioSpec
 import com.kmusic.app.studio.Template
+import com.kmusic.app.studio.CardStyle
+import com.kmusic.app.studio.Layout
+import com.kmusic.app.studio.MAX_SEATS
+import com.kmusic.app.studio.Shape
+import com.kmusic.app.studio.cut
+import com.kmusic.app.studio.livePhoto
+import com.kmusic.app.studio.withoutCrumbs
 import com.kmusic.app.player.Videos
 import com.kmusic.app.data.*
 import com.kmusic.app.studio.Pcm
@@ -176,6 +183,53 @@ class DataTest {
         val calm = StudioSpec(Template.FLOATING, effects = emptySet())
         assertFalse(Effect.PULSE in calm.with(Template.AROUND).effects)
         assertTrue(Effect.PULSE in StudioSpec(Template.FLOATING).with(Template.AROUND).effects)
+    }
+
+    @Test fun albumBoxesCanBeMovedAddedAndArranged() {
+        var spec = StudioSpec(Template.FLOATING, title = "Lagu")
+        // Only the first box shows something before albums are chosen, so only that one can be taken.
+        assertEquals(0, spec.seatAt(250 / 1080f, 706 / 1920f))
+        assertNull(spec.seatAt(856 / 1080f, 772 / 1920f))
+        spec = spec.withSeat(0) { it.copy(x = 540f, y = 1700f) }
+        assertEquals(0, spec.seatAt(0.5f, 1700 / 1920f))
+        assertNull(spec.seatAt(250 / 1080f, 706 / 1920f))
+        // The square page is half as high, so the same box covers more of its height.
+        assertEquals(0, spec.copy(shape = Shape.SQUARE).seatAt(0.5f, 1_420 / 1920f))
+        repeat(10) { spec = spec.withNewSeat() }
+        assertEquals(MAX_SEATS, spec.seats.size)
+        assertEquals(MAX_SEATS, spec.seats.map { it.x to it.y }.distinct().size)
+        for (l in Layout.entries) for (n in 1..MAX_SEATS) assertTrue("$l $n", l.seats(n).let { all -> all.size == n && all.all { it.x in 0f..1080f && it.y in 0f..1920f && it.size > 0.3f } })
+        assertEquals(CardStyle.COVER, spec.with(Template.AROUND).cardStyle)
+        assertEquals(spec.seats, spec.with(Template.LYRIC_VIDEO).with(Template.FLOATING).seats)
+    }
+
+    @Test fun onlyTheLargestPartsOfACutOutStay() {
+        val side = 40
+        val sure = FloatArray(side * side)
+        for (y in 5 until 35) for (x in 5 until 25) sure[y * side + x] = 1f
+        sure[10 * side + 26] = 0.4f // the soft edge of the person
+        sure[3 * side + 36] = 0.9f // a crumb
+        val clean = withoutCrumbs(sure, side)
+        assertEquals(1f, clean[20 * side + 10], 0f)
+        assertEquals(0.4f, clean[10 * side + 26], 0f)
+        assertEquals(0f, clean[3 * side + 36], 0f)
+    }
+
+    @Test fun livePhotoHoldsPictureAndVideo() {
+        val still = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3)
+        val video = ByteArray(5_000) { (it % 100).toByte() }
+        val all = livePhoto(still, video, 1_500_000)
+        val text = String(all, Charsets.ISO_8859_1)
+        val length = Regex("""MotionPhoto" Item:Length="(\d+)"""").find(text)!!.groupValues[1].toInt()
+        // Readers count from the end of the file.
+        assertArrayEquals(video, all.copyOfRange(all.size - length, all.size - length + video.size))
+        assertTrue("""MicroVideoOffset="$length"""" in text && text.endsWith("SEFT"))
+        assertEquals((all[4].toInt() and 255) * 256 + (all[5].toInt() and 255), text.indexOf("</x:xmpmeta>") + 12 - 4)
+        assertEquals(listOf<Byte>(1, 2, 3), all.copyOfRange(text.indexOf("</x:xmpmeta>") + 12, text.indexOf("</x:xmpmeta>") + 15).toList())
+        val pcm = Pcm(100, 2, ShortArray(1_000) { it.toShort() })
+        assertEquals(200.toShort(), pcm.cut(1f, 3)!!.data.first())
+        assertEquals(600, pcm.cut(1f, 3)!!.data.size)
+        assertNull(pcm.cut(9f, 3))
     }
 
     @Test fun songsAreRecognised() {

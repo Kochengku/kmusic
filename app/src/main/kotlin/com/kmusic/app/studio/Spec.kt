@@ -3,6 +3,12 @@ package com.kmusic.app.studio
 import android.graphics.Bitmap
 import com.kmusic.app.data.LyricLine
 import com.kmusic.app.R
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.sin
 
 const val FPS = 30
 
@@ -67,6 +73,47 @@ enum class Shape(val label: String, val width: Int, val height: Int) {
     STORY("9:16", 1080, 1920), SQUARE("1:1", 1080, 1080),
 }
 
+/** How the boxes of an album design are dressed; each is 520 wide and [height] high before its own size counts. */
+enum class CardStyle(val label: String, val height: Float) {
+    PLAYER("Pemutar", 780f), COVER("Sampul tebal", 520f), POLAROID("Polaroid", 640f), GLASS("Kaca", 650f), VINYL("Piringan hitam", 400f), CD("CD", 520f), NEON("Neon", 520f),
+}
+
+enum class Motion(val label: String) { BOB("Naik turun"), SWAY("Berayun"), TURN("Menoleh 3D"), BREATHE("Membesar mengecil"), DRIFT("Melayang bebas"), STILL("Diam") }
+
+/** One box for an album: its middle on a 1080 x 1920 page, its size, how far it turns sideways and how it leans. */
+data class Seat(val x: Float, val y: Float, val size: Float, val turn: Float = 0f, val lean: Float = 0f, val card: AlbumCard? = null)
+
+const val MAX_SEATS = 8
+
+/** Ready places for any number of boxes. */
+enum class Layout(val label: String) {
+    SIDES("Kanan kiri"), CLOSE("Rapat ke tengah"), RING("Melingkar"), FAN("Kipas"), ROWS("Berbaris");
+
+    fun seats(n: Int): List<Seat> = when (this) {
+        SIDES -> listOf(
+            Seat(250f, 706f, 0.86f, 34f, 5f), Seat(856f, 772f, 0.8f, -34f, 4.5f), Seat(226f, 1388f, 0.82f, 34f, -4.5f), Seat(862f, 1453f, 0.74f, -34f, -3f),
+            Seat(540f, 300f, 0.56f, 0f, 2f), Seat(170f, 210f, 0.46f, 30f, -4f), Seat(910f, 240f, 0.46f, -30f, 4f), Seat(540f, 1680f, 0.5f, 0f, -2f),
+        ).take(n)
+        CLOSE -> listOf(
+            Seat(214f, 564f, 0.74f, 30f, 4f), Seat(866f, 564f, 0.74f, -30f, -4f), Seat(214f, 1016f, 0.74f, 30f, -4f), Seat(866f, 1016f, 0.74f, -30f, 4f),
+            Seat(540f, 250f, 0.56f), Seat(190f, 200f, 0.46f, 26f, -5f), Seat(890f, 200f, 0.46f, -26f, 5f), Seat(540f, 1290f, 0.5f),
+        ).take(n)
+        RING -> List(n) { i ->
+            val a = 2 * PI.toFloat() * i / n - PI.toFloat() / 4
+            Seat(540f + 340f * cos(a), 900f + 560f * sin(a), if (n > 5) 0.5f else 0.62f, -30f * cos(a))
+        }
+        FAN -> List(n) { i ->
+            val k = i - (n - 1) / 2f
+            Seat(540f + k * min(210f, 760f / n), 560f + 16f * k * k, 0.72f, 0f, k * 8f)
+        }
+        ROWS -> List(n) { i ->
+            val step = min(780f, 1_760f / ((n + 1) / 2))
+            // The last one of an odd number stands alone in the middle.
+            Seat(if (i == n - 1 && i % 2 == 0) 540f else if (i % 2 == 0) 290f else 790f, 960f + (i / 2 - ((n + 1) / 2 - 1) / 2f) * step, min(0.86f, step / 860f))
+        }
+    }
+}
+
 data class StudioSpec(
     val template: Template = Template.LYRIC_VIDEO,
     val theme: Theme = Theme.DUSK,
@@ -95,7 +142,37 @@ data class StudioSpec(
     val look: Look = Look.NONE,
     /** Whether the people of the photo stand in front of the albums. */
     val front: Boolean = true,
+    /** -1..1, how close the cut-out follows the people, and 0..1, how soft its edge is. */
+    val cutEdge: Float = 0f,
+    val cutSoft: Float = 0.4f,
+    val seats: List<Seat> = Layout.SIDES.seats(4),
+    val cardStyle: CardStyle = CardStyle.PLAYER,
+    val motion: Motion = Motion.BOB,
 ) {
+    /** Boxes are smaller on the square page, where there is less room. */
+    val seatScale get() = if (shape == Shape.SQUARE) 0.62f else 1f
+
+    fun withSeat(i: Int, change: (Seat) -> Seat) = copy(seats = seats.mapIndexed { k, seat -> if (k == i) change(seat) else seat })
+
+    /** Albums keep their box; only the places change. */
+    fun arranged(layout: Layout) = copy(seats = layout.seats(seats.size).zip(seats) { place, old -> place.copy(card = old.card) })
+
+    fun withNewSeat(): StudioSpec {
+        if (seats.size >= MAX_SEATS) return this
+        val free = (if (template == Template.AROUND) Layout.CLOSE else Layout.SIDES).seats(MAX_SEATS).firstOrNull { p -> seats.none { hypot(it.x - p.x, it.y - p.y) < 150f } }
+        return copy(seats = seats + (free ?: Seat(540f, 960f, 0.6f)))
+    }
+
+    /** An empty box shows the song of the design when it is the first, or when albums surround the photo. */
+    fun drawn(i: Int) = seats[i].card != null || template == Template.AROUND || i == 0 && title.isNotEmpty()
+
+    /** The topmost box at a spot of the page, both 0..1. */
+    fun seatAt(x: Float, y: Float): Int? = seats.indices.lastOrNull { i ->
+        val seat = seats[i]
+        val half = seat.size * seatScale / 2
+        drawn(i) && abs(x * 1080f - seat.x) < 520f * half && abs(y * 1920f - seat.y) < cardStyle.height * half * 1920f * shape.width / (1080f * shape.height)
+    }
+
     /** A new template brings its own font, colour and effects; photo, text and positions stay. */
     /** Whoever switched the beat off keeps it off in the next frame. */
     fun with(t: Template) = copy(template = t, font = t.font, accent = t.accent, effects = if (Effect.PULSE in template.effects - effects) t.effects - Effect.PULSE else t.effects).let {
@@ -106,6 +183,10 @@ data class StudioSpec(
             t != Template.FLOATING && template == Template.FLOATING -> it.copy(look = Look.NONE, showLyrics = true)
             else -> it
         }
+    }.let {
+        // Each album frame has its own places and boxes; going to another kind and back changes nothing.
+        if (t == template || t.kind != Kind.ALBUMS || template.kind != Kind.ALBUMS) it
+        else if (t == Template.AROUND) it.arranged(Layout.CLOSE).copy(cardStyle = CardStyle.COVER) else it.arranged(Layout.SIDES).copy(cardStyle = CardStyle.PLAYER)
     }
 
     fun with(t: Theme) = copy(theme = t, font = t.font, accent = t.accent.toInt(), effects = if (t.glow) effects + Effect.GLOW else effects - Effect.GLOW)

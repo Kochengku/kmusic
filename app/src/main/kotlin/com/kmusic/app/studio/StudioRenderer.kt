@@ -46,8 +46,6 @@ import kotlin.random.Random
  */
 class StudioRenderer(
     private val context: Context, private val photo: Bitmap, cover: Bitmap?, private val envelope: FloatArray?,
-    /** Four places for albums of the user's choice. */
-    private val albums: List<AlbumCard?>,
     /** The people of the photo without their background. */
     private val front: Bitmap?,
 ) {
@@ -358,35 +356,114 @@ class StudioRenderer(
         extras(290f, y + (if (tall) 210f else 130f), 500f, if (tall) 90f else 50f)
     }
 
-    /** Where a card hangs in the photo: its middle on a 1080 x 1920 page, its size, how far it turns to the middle and how it leans. */
-    private class Seat(val x: Float, val y: Float, val size: Float, val turn: Float, val lean: Float)
-    private val seats = listOf(Seat(250f, 706f, 0.86f, 34f, 5f), Seat(856f, 772f, 0.8f, -34f, 4.5f), Seat(226f, 1388f, 0.82f, 34f, -4.5f), Seat(862f, 1453f, 0.74f, -34f, -3f))
     private val softCovers = HashMap<Bitmap, Bitmap>()
 
-    /** Player cards hang in the photo and rise and sink, each in its own time; whoever is in the photo stands before them. */
+    /** Albums hang in the photo; whoever is in the photo stands before them. */
     private fun Canvas.floating() {
         val page = RectF(0f, 0f, 1080f, h)
         photo(page, 0f)
         vertical(Color.argb(20, 0, 0, 0), Color.argb(90, 0, 0, 0))
         drift()
         particles()
+        boxes()
+        extras(290f, h - 110f, 500f, if (tall) 90f else 50f)
+        if (s.front && front != null) photo(page, 0f, layer = front)
+    }
+
+    /** The boxes at their places, each moving in its own time. */
+    private fun Canvas.boxes() {
         val turns = max(1, s.seconds / 5)
-        seats.forEachIndexed { i, seat ->
-            // The first place belongs to the song of the design until the user fills it.
-            val card = albums.getOrNull(i) ?: if (i == 0 && s.title.isNotEmpty()) AlbumCard(s.title, s.artist, cover, s.durationMs) else return@forEachIndexed
-            val size = seat.size * (if (tall) 1f else 0.62f) * (1f + 0.012f * pulse)
-            val y = seat.y * h / 1920f + (if (tall) 24f else 15f) * wave(turns, i * 0.27f)
+        val chosen = s.seats.mapNotNull { it.card }
+        s.seats.forEachIndexed { i, seat ->
+            if (!s.drawn(i)) return@forEachIndexed
+            val card = seat.card ?: if (s.template == Template.AROUND && chosen.isNotEmpty()) chosen[i % chosen.size] else AlbumCard(s.title, s.artist, cover, s.durationMs)
+            val a = wave(turns, i * 0.27f)
+            val b = wave(turns, i * 0.27f + 0.25f)
+            var x = seat.x
+            var y = seat.y * h / 1920f
+            var size = seat.size * s.seatScale * (1f + 0.02f * pulse)
+            var turn = seat.turn
+            var lean = seat.lean
+            when (s.motion) {
+                Motion.BOB -> { y += 24f * s.seatScale * a; lean += 0.8f * b }
+                Motion.SWAY -> { lean += 7f * a; y += 6f * b }
+                Motion.TURN -> { turn += 36f * a; y += 8f * b }
+                Motion.BREATHE -> size *= 1f + 0.07f * a
+                Motion.DRIFT -> { x += 26f * a; y += 30f * s.seatScale * wave(2 * turns, i * 0.27f); lean += 2f * b }
+                Motion.STILL -> {}
+            }
             withSave {
-                rotate(seat.lean + 0.8f * wave(turns, i * 0.27f + 0.25f), seat.x, y)
-                tilted(seat.x, y, 0f, seat.turn, 14f) {
-                    translate(seat.x - 260f * size, y - 390f * size)
+                rotate(lean, x, y)
+                tilted(x, y, 0f, turn, 14f) {
+                    translate(x - 260f * size, y - s.cardStyle.height / 2 * size)
                     scale(size, size)
-                    albumCard(card, 0.12f + 0.17f * i)
+                    box(card, i, seat.turn)
                 }
             }
         }
-        extras(290f, h - 110f, 500f, if (tall) 90f else 50f)
-        if (s.front && front != null) photo(page, 0f, layer = front)
+    }
+
+    private fun Canvas.box(card: AlbumCard, i: Int, turn: Float) {
+        val r = RectF(0f, 0f, 520f, s.cardStyle.height)
+        when (s.cardStyle) {
+            CardStyle.PLAYER -> albumCard(card, 0.12f + 0.17f * i)
+            CardStyle.COVER -> {
+                glowFrame(r, 24f)
+                shadow(r, 24f)
+                sleeve(r, 24f, 10, -turn * 0.1f)
+                image(card.picture, r, 24f)
+                edge(r, 24f)
+            }
+            CardStyle.POLAROID -> {
+                glowFrame(r, 10f)
+                shadow(r, 10f)
+                fill.reset(0xFFF7F4ED.toInt())
+                drawRoundRect(r, 10f, 10f, fill)
+                image(card.picture, RectF(28f, 28f, 492f, 492f), 4f)
+                label(card.title, 260f, 558f, 450f, 42f, 0xFF232323.toInt(), bold = true, center = true)
+                label(card.artist, 260f, 604f, 450f, 30f, 0xFF66625A.toInt(), center = true)
+            }
+            CardStyle.GLASS -> {
+                glowFrame(r, 46f)
+                shadow(r, 46f)
+                image(softCovers.getOrPut(card.picture) { blurred(card.picture) }, r, 46f)
+                fill.reset(Color.argb(70, 0, 0, 0))
+                drawRoundRect(r, 46f, 46f, fill)
+                image(card.picture, RectF(28f, 28f, 492f, 492f), 30f)
+                sheen(r, 46f)
+                edge(r, 46f)
+                label(card.title, 260f, 556f, 440f, 40f, Color.WHITE, bold = true, center = true)
+                label(card.artist, 260f, 602f, 440f, 30f, Color.argb(210, 255, 255, 255), center = true)
+            }
+            CardStyle.VINYL -> {
+                val sleeve = RectF(0f, 0f, 400f, 400f)
+                record(330f, 200f, 186f) { image(card.picture, it, it.width() / 2) }
+                glowFrame(sleeve, 14f)
+                shadow(sleeve, 14f)
+                image(card.picture, sleeve, 14f)
+                edge(sleeve, 14f)
+            }
+            CardStyle.CD -> {
+                glowFrame(r, 260f)
+                shadow(r, 260f)
+                withSave {
+                    rotate(360f * max(1, s.seconds / 5) * t / loop, 260f, 260f)
+                    image(card.picture, r, 260f)
+                }
+                shine(260f, 260f, 260f)
+                line.reset(Color.argb(150, 255, 255, 255), 5f)
+                drawCircle(260f, 260f, 257f, line)
+                fill.reset(Color.argb(190, 232, 234, 238))
+                drawCircle(260f, 260f, 70f, fill)
+                fill.reset(0xFF17171A.toInt())
+                drawCircle(260f, 260f, 30f, fill)
+            }
+            CardStyle.NEON -> {
+                shadow(r, 36f)
+                image(card.picture, r, 36f)
+                tube(r, 36f, s.accent)
+            }
+        }
     }
 
     /** A player of 520 x 780 dressed in the blurred colours of its cover; [played] is how much of the song has passed. */
@@ -435,31 +512,13 @@ class StudioRenderer(
         }
     }
 
-    /** The photo stands in front as a solid sleeve; four albums float around it, turned towards it. */
+    /** The photo stands in front as a solid sleeve; the albums float around it. */
     private fun Canvas.around() {
         full(soft, 1.2f)
         drawColor(Color.argb(128, 12, 12, 14))
         drift()
         particles()
-        val chosen = albums.filterNotNull()
-        val cy = if (tall) 790f else 410f
-        val size = (if (tall) 384f else 300f) * (1f + 0.03f * pulse)
-        for (i in 0..3) {
-            val side = if (i % 2 == 0) -1f else 1f
-            val row = if (i < 2) -1f else 1f
-            val x = 540f + side * if (tall) 326f else 352f
-            val y = cy + row * (if (tall) 226f else 162f) + 14f * wave(1, i * 0.25f)
-            val r = RectF(x - size / 2, y - size / 2, x + size / 2, y + size / 2)
-            withSave {
-                rotate(side * row * 4f, x, y)
-                tilted(x, y, -row * 5f, -side * 30f) {
-                    shadow(r, 18f)
-                    sleeve(r, 18f, 8, side * 2.2f)
-                    image(chosen.getOrNull(i % max(1, chosen.size))?.picture ?: cover, r, 18f)
-                    edge(r, 18f)
-                }
-            }
-        }
+        boxes()
         val rect = if (tall) RectF(288f, 400f, 792f, 1180f) else RectF(340f, 110f, 740f, 710f)
         val angle = if (has(Effect.TILT)) 14f * wave(1) else -14f
         tilted(540f, rect.centerY(), 4f * wave(1, 0.25f), angle) {
@@ -506,28 +565,7 @@ class StudioRenderer(
         val disc = RectF(cx - r, cy - r, cx + r, cy + r)
         glowFrame(disc, r)
         shadow(disc, r)
-        withSave {
-            rotate(360f * max(1, s.seconds / 4) * t / loop, cx, cy)
-            fill.reset(0xFF101012.toInt())
-            drawCircle(cx, cy, r, fill)
-            var groove = r * 0.62f
-            while (groove < r - 8f) {
-                line.reset(Color.argb(if (groove.toInt() % 3 == 0) 46 else 24, 255, 255, 255), 2f)
-                drawCircle(cx, cy, groove, line)
-                groove += 13f
-            }
-            val label = r * 0.56f
-            photo(RectF(cx - label, cy - label, cx + label, cy + label), label)
-        }
-        // The light stays where it is while the record turns below it.
-        fill.reset(Color.WHITE)
-        fill.shader = LinearGradient(
-            disc.left, disc.top, disc.right, disc.bottom,
-            intArrayOf(Color.argb(54, 255, 255, 255), Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(34, 255, 255, 255)), floatArrayOf(0f, 0.38f, 0.62f, 1f), Shader.TileMode.CLAMP,
-        )
-        drawCircle(cx, cy, r, fill)
-        fill.reset(0xFF0B0B0D.toInt())
-        drawCircle(cx, cy, 13f, fill)
+        record(cx, cy, r) { photo(it, it.width() / 2) }
         // The arm rests on the grooves and trembles a little with the music.
         val base = cx + r + 40f
         line.reset(0xFFD8D8DC.toInt(), 12f)
@@ -633,6 +671,36 @@ class StudioRenderer(
     }
 
     /** Waveform and equaliser share one slot; with both on, the bars stand on the wave. */
+    /** A turning record with a picture in its middle. */
+    private fun Canvas.record(cx: Float, cy: Float, r: Float, middle: Canvas.(RectF) -> Unit) {
+        withSave {
+            rotate(360f * max(1, s.seconds / 4) * t / loop, cx, cy)
+            fill.reset(0xFF101012.toInt())
+            drawCircle(cx, cy, r, fill)
+            var groove = r * 0.62f
+            while (groove < r - 8f) {
+                line.reset(Color.argb(if (groove.toInt() % 3 == 0) 46 else 24, 255, 255, 255), 2f)
+                drawCircle(cx, cy, groove, line)
+                groove += 13f
+            }
+            val label = r * 0.56f
+            middle(RectF(cx - label, cy - label, cx + label, cy + label))
+        }
+        shine(cx, cy, r)
+        fill.reset(0xFF0B0B0D.toInt())
+        drawCircle(cx, cy, 13f, fill)
+    }
+
+    /** The light stays where it is while the disc turns below it. */
+    private fun Canvas.shine(cx: Float, cy: Float, r: Float) {
+        fill.reset(Color.WHITE)
+        fill.shader = LinearGradient(
+            cx - r, cy - r, cx + r, cy + r,
+            intArrayOf(Color.argb(54, 255, 255, 255), Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(34, 255, 255, 255)), floatArrayOf(0f, 0.38f, 0.62f, 1f), Shader.TileMode.CLAMP,
+        )
+        drawCircle(cx, cy, r, fill)
+    }
+
     private fun Canvas.extras(x: Float, bottom: Float, w: Float, height: Float) {
         if (height <= 0) return
         if (has(Effect.EQUALIZER)) bars(x, bottom, w, height, (w / 24f).toInt().coerceAtLeast(4), s.accent)
