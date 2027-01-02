@@ -1222,6 +1222,30 @@ def studio_song():
     return "the song alone is enough"
 
 
+def studio_whole_song():
+    """The clip lasts as long as the song, with its sound."""
+    step("Lagu")
+    scroll_to("Bagian lagu")
+    w, _ = size()
+    for _ in range(6):
+        n = find("Sampai lagu selesai")
+        if n and n[2][2] < w:
+            break
+        y = find("30 detik") or find("15 detik") or find("20 detik")
+        sh(f"input swipe {int(w * 0.85)} {(y[2][1] + y[2][3]) // 2} {int(w * 0.35)} {(y[2][1] + y[2][3]) // 2} 700")
+        time.sleep(1)
+    tap("Sampai lagu selesai")
+    wait("sampai 1:00", 10, exact=False)
+    time.sleep(8)
+    shot("whole_song")
+    took = export("Video MP4", 600)
+    adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/whole.mp4", timeout=120)
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,duration", "-of", "json", f"{OUT}/whole.mp4"], capture_output=True, text=True).stdout)["streams"]
+    long = {s["codec_name"]: float(s["duration"]) for s in info}
+    assert 58 < long["h264"] < 61 and 58 < long["aac"] < 61, long
+    return f"{long}, made in {took:.0f} s; memory {memory()} MB"
+
+
 def studio_themes():
     """The lyric video needs no photo; here the song has to bring everything."""
     tab("Studio")
@@ -1451,7 +1475,7 @@ GROUPS = {
     "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
     "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share],
-    "studio-1": [local_file, studio_open, templates_1],
+    "studio-1": [local_file, studio_open, templates_1, studio_whole_song],
     "studio-2": [local_file, studio_open, templates_2],
     "studio-3": [local_file, studio_themes],
     "studio-4": [local_file, studio_song, studio_floating, studio_boxes, studio_live_photo],

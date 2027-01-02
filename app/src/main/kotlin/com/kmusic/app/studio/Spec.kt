@@ -15,6 +15,9 @@ const val FPS = 30
 /** How long a clip may be. Everything moves in whole cycles of this length, so the video loops without a jump. */
 val Lengths = listOf(5, 8, 15, 20, 30)
 
+/** shortcut: the sound of a clip is held in memory, ten minutes are about 110 MB; write it piece by piece before allowing more. */
+const val MAX_SECONDS = 600
+
 enum class LyricStyle(val label: String) { LINE("Per baris"), KARAOKE("Karaoke"), STACK("Bertumpuk") }
 
 /** A tone laid over the photo. */
@@ -134,6 +137,8 @@ data class StudioSpec(
     val seconds: Int = 15,
     /** Where in the song the clip starts. */
     val startMs: Long = 0,
+    /** The clip lasts until the song is over, wherever it starts. */
+    val toEnd: Boolean = false,
     /** Counted from the start of the clip. */
     val lyrics: List<LyricLine> = emptyList(),
     val showLyrics: Boolean = true,
@@ -149,6 +154,11 @@ data class StudioSpec(
     val cardStyle: CardStyle = CardStyle.PLAYER,
     val motion: Motion = Motion.BOB,
 ) {
+    fun clip(start: Long, length: Int, end: Boolean): StudioSpec {
+        val from = start.coerceIn(0, (durationMs - if (end) 5_000L else length * 1000L).coerceAtLeast(0))
+        return copy(startMs = from, seconds = if (end) ((durationMs - from) / 1000).toInt().coerceIn(5, MAX_SECONDS) else length, toEnd = end)
+    }
+
     /** Boxes are smaller on the square page, where there is less room. */
     val seatScale get() = if (shape == Shape.SQUARE) 0.62f else 1f
 

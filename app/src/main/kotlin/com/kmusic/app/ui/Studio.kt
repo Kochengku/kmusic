@@ -97,6 +97,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -113,6 +114,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -153,6 +155,7 @@ import com.kmusic.app.studio.Motion
 import com.kmusic.app.studio.People
 import com.kmusic.app.studio.exportLive
 import com.kmusic.app.studio.findPeople
+import com.kmusic.app.studio.videoBits
 import com.kmusic.app.studio.Kind
 import com.kmusic.app.studio.blankCover
 import com.kmusic.app.studio.exportImage
@@ -289,6 +292,7 @@ class StudioVm(private val app: App) : ViewModel() {
                 spec = it.spec.copy(
                     title = if (track.source == Source.YOUTUBE) songName(track.title) else track.title, artist = track.artist, durationMs = track.durationMs, bpm = track.bpm,
                     startMs = if (track.durationMs > 60_000) 30_000 else 0, lyrics = emptyList(),
+                    seconds = if (it.spec.toEnd) 15 else it.spec.seconds, toEnd = false,
                 ),
             )
         }
@@ -314,7 +318,7 @@ class StudioVm(private val app: App) : ViewModel() {
         listening = viewModelScope.launch {
             val spec = state.value.spec
             val file = state.value.sound
-            suspend fun part(from: Track, startMs: Long) = withTimeoutOrNull(25_000) { attempt { loadPart(app, from, startMs, spec.seconds) }.getOrNull() }
+            suspend fun part(from: Track, startMs: Long, seconds: Int = spec.seconds) = withTimeoutOrNull(25_000L + seconds * 200L) { attempt { loadPart(app, from, startMs, seconds) }.getOrNull() }
             fun at(url: String) = track.copy(streamUrl = url, lowUrl = "")
             val from = when {
                 file != null -> at(file.toString()).copy(key = "LOCAL:$file", source = Source.LOCAL)
@@ -326,7 +330,7 @@ class StudioVm(private val app: App) : ViewModel() {
             envelope = real?.envelope()
             var beat = if (envelope != null) Beat.REAL else if (track.bpm > 0) Beat.TEMPO else Beat.SOFT
             if (real == null) attempt { app.library.release(track) }.getOrNull()?.preview?.let { url ->
-                envelope = part(at(url), 5_000)?.envelope()
+                envelope = part(at(url), 5_000, minOf(spec.seconds, 25))?.envelope()
                 if (envelope != null) beat = Beat.SAMPLE
             }
             voice = real.takeIf { from != null }
@@ -354,20 +358,27 @@ class StudioVm(private val app: App) : ViewModel() {
             val spec = state.value.spec
             val sung = if (fresh && song.timed) song.firstOrNull { it.at >= spec.startMs && it.text.isNotEmpty() } else null
             if (sung != null) { part(startMs = sung.at - 700); listen() }
-            else if (song.isNotEmpty() && !song.timed && state.value.words.isEmpty()) write(song.take(spec.seconds / 3).joinToString("\n") { it.text })
+            else if (song.isNotEmpty() && !song.timed && state.value.words.isEmpty()) write(song.fitting(spec.seconds))
             else part()
         }
     }
 
     /** Moves the clip through the song; timed lyrics move along. */
-    fun part(startMs: Long = state.value.spec.startMs, seconds: Int = state.value.spec.seconds) = state.update { old ->
-        val start = startMs.coerceIn(0, (old.spec.durationMs - seconds * 1000L).coerceAtLeast(0))
-        val lines = if (old.song.timed) clipLines(old.song, start, seconds * 1000L) else spread(old.words.sung(), seconds * 1000L)
-        old.copy(words = if (old.song.timed) lines.joinToString("\n") { it.text } else old.words, spec = old.spec.copy(startMs = start, seconds = seconds, lyrics = lines))
+    fun part(startMs: Long = state.value.spec.startMs, seconds: Int = state.value.spec.seconds, toEnd: Boolean = state.value.spec.toEnd) = state.update { old ->
+        val spec = old.spec.clip(startMs, seconds, toEnd)
+        if (old.song.timed) {
+            val lines = clipLines(old.song, spec.startMs, spec.seconds * 1000L)
+            return@update old.copy(words = lines.joinToString("\n") { it.text }, spec = spec.copy(lyrics = lines))
+        }
+        // Lines nobody chose by hand grow and shrink with the clip.
+        val words = if (old.song.isNotEmpty() && old.words == old.song.fitting(old.spec.seconds)) old.song.fitting(spec.seconds) else old.words
+        old.copy(words = words, spec = spec.copy(lyrics = spread(words.sung(), spec.seconds * 1000L)))
     }
 
+    private fun List<LyricLine>.fitting(seconds: Int) = take(seconds / 3).joinToString("\n") { it.text }
+
     fun write(value: String) = state.update { old ->
-        val words = value.take(400)
+        val words = value.take(8_000)
         val lines = words.sung()
         val before = old.spec.lyrics.filter { it.text.isNotEmpty() }
         // Correcting a word keeps the times; another number of lines needs new ones.
@@ -745,8 +756,11 @@ private fun PartSection(state: StudioState, vm: StudioVm, position: (() -> Long)
     val spec = state.spec
     val end = spec.startMs + spec.seconds * 1000L
     SectionTitle("Bagian lagu", if (spec.durationMs > 0) "${formatDuration(spec.startMs)} sampai ${formatDuration(end)}" else "Panjang klip dalam detik")
-    Chips(Lengths, spec.seconds, { "$it detik" }) { vm.part(seconds = it); vm.listen() }
-    val room = spec.durationMs - spec.seconds * 1000L
+    Chips(if (spec.durationMs > 0) Lengths + null else Lengths, if (spec.toEnd) null else spec.seconds, { if (it == null) "Sampai lagu selesai" else "$it detik" }) {
+        if (it == null) vm.part(toEnd = true) else vm.part(seconds = it, toEnd = false)
+        vm.listen()
+    }
+    val room = spec.durationMs - if (spec.toEnd) 5_000L else spec.seconds * 1000L
     if (room > 0) Slider(
         spec.startMs.toFloat().coerceIn(0f, room.toFloat()), { vm.part(startMs = it.toLong()) }, Modifier.padding(horizontal = 20.dp).semantics { contentDescription = "Mulai bagian lagu" },
         valueRange = 0f..room.toFloat(), onValueChangeFinished = vm::listen,
@@ -893,7 +907,7 @@ private fun ExportSection(state: StudioState, vm: StudioVm, onSound: () -> Unit)
     }
     SectionTitle(
         "Simpan",
-        if (format.moves) (if (format == Format.LIVE) "Foto bergerak $LIVE_SECONDS detik" else "Video ${state.spec.seconds} detik") + if (state.voiced) " dengan suara lagunya" else " tanpa suara"
+        if (format.moves) (if (format == Format.LIVE) "Foto bergerak $LIVE_SECONDS detik" else "Video ${if (state.spec.seconds < 60) "${state.spec.seconds} detik" else formatDuration(state.spec.seconds * 1000L)}") + if (state.voiced) " dengan suara lagunya" else " tanpa suara"
         else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}",
     )
     Chips(Format.entries, format, { it.label }) { format = it }
@@ -906,7 +920,17 @@ private fun ExportSection(state: StudioState, vm: StudioVm, onSound: () -> Unit)
         Text("Suara lagu ini tidak boleh disalin, dan rekaman yang sama belum ditemukan di sumber lain. Pilih file lagunya dari HP supaya hasilnya bersuara.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onSound) { Text("Pilih file lagu") }
     }
+    if (format == Format.MP4 && state.spec.seconds > 60) Text(
+        "Video sepanjang ini sekitar ${(videoBits(state.spec.seconds) / 8 + 20_000L) * state.spec.seconds / 1_000_000} MB dan butuh beberapa menit. Biarkan Kmusic terbuka sampai selesai.",
+        Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     val progress = state.exporting
+    // With the screen off Android may freeze the app in the middle of a video.
+    val view = LocalView.current
+    DisposableEffect(progress != null) {
+        view.keepScreenOn = progress != null
+        onDispose { view.keepScreenOn = false }
+    }
     if (progress != null) Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         LinearProgressIndicator({ progress }, Modifier.weight(1f).semantics { contentDescription = "Mengekspor" })
         TextButton(vm::cancel) { Text("Batal") }

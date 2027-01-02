@@ -55,6 +55,9 @@ suspend fun exportImage(renderer: StudioRenderer, spec: StudioSpec, seconds: Flo
         bitmap.recycle()
     }
 
+/** A whole song would become too big to send with the quality of a short clip. */
+fun videoBits(seconds: Int) = if (seconds > 60) 3_500_000 else 6_000_000
+
 /** One loop at 720p, or [seconds] of it beginning at [from], with the sound of its part of the song when there is any. Frames are drawn by the GPU straight into the hardware encoder. */
 suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, sound: Sound?, out: File, from: Float = 0f, seconds: Int = spec.seconds, onProgress: (Float) -> Unit) =
     withContext(Dispatchers.Default) {
@@ -63,7 +66,7 @@ suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, sound: Sound
         val h = spec.shape.height * w / spec.shape.width
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, videoBits(seconds))
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
@@ -261,10 +264,12 @@ suspend fun loadPart(context: Context, track: Track, startMs: Long, seconds: Int
             codec.releaseOutputBuffer(o, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
-        if (out == null || filled == 0) null else Pcm(rate, channels, out.copyOf(filled))
+        if (out == null || filled == 0) null else Pcm(rate, channels, if (filled == out.size) out else out.copyOf(filled))
     } catch (_: IOException) {
         null
     } catch (_: IllegalStateException) { // includes MediaCodec.CodecException
+        null
+    } catch (_: OutOfMemoryError) { // a whole song on a small phone
         null
     } finally {
         codec?.release()

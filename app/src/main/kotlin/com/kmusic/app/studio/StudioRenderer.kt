@@ -68,11 +68,13 @@ class StudioRenderer(
     private var t = 0f
     private lateinit var s: StudioSpec
     private val loop get() = s.seconds.toFloat()
+    /** How long a movement takes before it repeats. In a long clip it repeats several times instead of slowing down. */
+    private val swing get() = loop / max(1, s.seconds / 30)
 
     private fun has(e: Effect) = e in s.effects
 
-    /** -1..1, [cycles] whole turns per loop. */
-    private fun wave(cycles: Int, phase: Float = 0f) = sin(2 * PI.toFloat() * (t / loop * cycles + phase))
+    /** -1..1, [cycles] whole turns per swing. */
+    private fun wave(cycles: Int, phase: Float = 0f) = sin(2 * PI.toFloat() * (t / swing * cycles + phase))
 
     /** Loudness 0..1: measured from the song when available, else its tempo, else a slow breath. */
     private fun level(at: Float = t): Float {
@@ -82,7 +84,7 @@ class StudioRenderer(
             val beats = max(1, (s.bpm * loop / 60).roundToInt())
             return exp(-3.5f * ((time / loop * beats) % 1f))
         }
-        return 0.5f + 0.35f * sin(2 * PI.toFloat() * time / loop * 4)
+        return 0.5f + 0.35f * sin(2 * PI.toFloat() * time / swing * 4)
     }
 
     private val pulse get() = if (has(Effect.PULSE)) level() else 0.4f
@@ -161,8 +163,8 @@ class StudioRenderer(
         drawLine(827f, 1153f, 827f, 1173f, line)
 
         val now = t.toInt()
-        label("00:%02d".format(Locale.ROOT, now), 213f, 1297f, 90f, 22f, ink)
-        label("-00:%02d".format(Locale.ROOT, s.seconds - now), 874f, 1297f, 90f, 22f, ink, end = true)
+        label("%02d:%02d".format(Locale.ROOT, now / 60, now % 60), 213f, 1297f, 90f, 22f, ink)
+        label("-%02d:%02d".format(Locale.ROOT, (s.seconds - now) / 60, (s.seconds - now) % 60), 874f, 1297f, 90f, 22f, ink, end = true)
         line.reset(ColorUtils.setAlphaComponent(ink, 60), 9f)
         drawLine(290f, 1289f, 776f, 1289f, line)
         line.reset(s.accent, 9f)
@@ -190,7 +192,7 @@ class StudioRenderer(
     /** Coloured light that swells and leaves from different sides, like a lamp passing behind the camera. */
     private fun Canvas.lights(strength: Float) {
         if (!has(Effect.GRADIENT) || s.theme.warm == 0L) return
-        val turns = max(1, s.seconds / 5)
+        val turns = max(1, (swing / 5).toInt())
         fun lamp(x: Float, y: Float, color: Long, cycles: Int, phase: Float) {
             val power = wave(cycles, phase)
             if (power > 0) radial(x, y * h, 1000f, ColorUtils.setAlphaComponent(color.toInt(), (150 * power * strength).toInt()))
@@ -372,7 +374,7 @@ class StudioRenderer(
 
     /** The boxes at their places, each moving in its own time. */
     private fun Canvas.boxes() {
-        val turns = max(1, s.seconds / 5)
+        val turns = max(1, (swing / 5).toInt())
         val chosen = s.seats.mapNotNull { it.card }
         s.seats.forEachIndexed { i, seat ->
             if (!s.drawn(i)) return@forEachIndexed
@@ -447,7 +449,7 @@ class StudioRenderer(
                 glowFrame(r, 260f)
                 shadow(r, 260f)
                 withSave {
-                    rotate(360f * max(1, s.seconds / 5) * t / loop, 260f, 260f)
+                    rotate(360f * max(1, (swing / 5).toInt()) * t / swing, 260f, 260f)
                     image(card.picture, r, 260f)
                 }
                 shine(260f, 260f, 260f)
@@ -674,7 +676,7 @@ class StudioRenderer(
     /** A turning record with a picture in its middle. */
     private fun Canvas.record(cx: Float, cy: Float, r: Float, middle: Canvas.(RectF) -> Unit) {
         withSave {
-            rotate(360f * max(1, s.seconds / 4) * t / loop, cx, cy)
+            rotate(360f * max(1, (swing / 4).toInt()) * t / swing, cx, cy)
             fill.reset(0xFF101012.toInt())
             drawCircle(cx, cy, r, fill)
             var groove = r * 0.62f
@@ -711,7 +713,7 @@ class StudioRenderer(
             for (i in 0..96) {
                 val u = i / 96f
                 val a = level(t - (1 - u) * 2f) * sin(PI.toFloat() * u) // the last two seconds roll by
-                val y = mid + a * height / 2 * sin(u * 60f + 2 * PI.toFloat() * t / loop * 8)
+                val y = mid + a * height / 2 * sin(u * 60f + 2 * PI.toFloat() * t / swing * 8)
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x + u * w, y)
             }
             drawPath(path, line)
@@ -765,7 +767,7 @@ class StudioRenderer(
     private fun Canvas.reel(cx: Float, cy: Float, r: Float) = withSave {
         line.reset(0xFF3B1F1A.toInt(), 6f)
         drawCircle(cx, cy, r, line)
-        rotate(360f * 2 * t / loop, cx, cy)
+        rotate(360f * 2 * t / swing, cx, cy)
         fill.reset(0xFF3B1F1A.toInt())
         repeat(6) {
             rotate(60f, cx, cy)
@@ -974,7 +976,7 @@ class StudioRenderer(
     private fun Canvas.particles(color: Int = Color.WHITE) {
         if (!has(Effect.PARTICLES)) return
         for (d in dots) {
-            val y = ((d[1] - t / loop * d[3]) % 1f + 1f) % 1f
+            val y = ((d[1] - t / swing * d[3]) % 1f + 1f) % 1f
             fill.reset(ColorUtils.setAlphaComponent(color, (70 + 70 * wave(3, d[4])).toInt()))
             drawCircle(d[0] * 1080f + 24f * wave(1, d[4]), y * h, d[2] * (0.8f + 0.4f * pulse), fill)
         }

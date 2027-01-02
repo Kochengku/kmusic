@@ -7,6 +7,7 @@ import com.kmusic.app.studio.Template
 import com.kmusic.app.studio.CardStyle
 import com.kmusic.app.studio.Layout
 import com.kmusic.app.studio.MAX_SEATS
+import com.kmusic.app.studio.MAX_SECONDS
 import com.kmusic.app.studio.Shape
 import com.kmusic.app.studio.cut
 import com.kmusic.app.studio.livePhoto
@@ -201,6 +202,14 @@ class DataTest {
         for (l in Layout.entries) for (n in 1..MAX_SEATS) assertTrue("$l $n", l.seats(n).let { all -> all.size == n && all.all { it.x in 0f..1080f && it.y in 0f..1920f && it.size > 0.3f } })
         assertEquals(CardStyle.COVER, spec.with(Template.AROUND).cardStyle)
         assertEquals(spec.seats, spec.with(Template.LYRIC_VIDEO).with(Template.FLOATING).seats)
+    }
+
+    @Test fun aClipCanLastUntilTheSongIsOver() {
+        val song = StudioSpec(durationMs = 200_500)
+        assertEquals(170_500L to 30, song.clip(190_000, 30, false).let { it.startMs to it.seconds })
+        assertEquals(40_000L to 160, song.clip(40_000, 30, true).let { it.startMs to it.seconds })
+        assertEquals(195_500L to 5, song.clip(900_000, 30, true).let { it.startMs to it.seconds })
+        assertEquals(MAX_SECONDS, StudioSpec(durationMs = 5_000_000).clip(0, 15, true).seconds)
     }
 
     @Test fun onlyTheLargestPartsOfACutOutStay() {
