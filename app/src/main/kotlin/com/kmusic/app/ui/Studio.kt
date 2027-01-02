@@ -132,6 +132,9 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
+import coil3.request.maxBitmapSize
+import coil3.size.Scale
+import coil3.size.Size
 import coil3.toBitmap
 import com.kmusic.app.App
 import com.kmusic.app.R
@@ -149,7 +152,6 @@ import com.kmusic.app.studio.Template
 import com.kmusic.app.studio.Theme
 import com.kmusic.app.studio.AlbumCard
 import com.kmusic.app.studio.CardStyle
-import com.kmusic.app.studio.LIVE_SECONDS
 import com.kmusic.app.studio.Layout
 import com.kmusic.app.studio.MAX_SEATS
 import com.kmusic.app.studio.Motion
@@ -226,15 +228,16 @@ class StudioVm(private val app: App) : ViewModel() {
 
     fun edit(change: (StudioSpec) -> StudioSpec) = state.update { it.copy(spec = change(it.spec)) }
 
-    private suspend fun bitmap(data: Any, size: Int): Bitmap? {
-        val request = ImageRequest.Builder(app).data(data).size(size).allowHardware(false)
+    /** Covers [width] x [height] without being enlarged later. A panorama would take too much memory, so no side gets longer than 2560. */
+    private suspend fun bitmap(data: Any, width: Int, height: Int = width): Bitmap? {
+        val request = ImageRequest.Builder(app).data(data).size(width, height).scale(Scale.FILL).maxBitmapSize(Size(2560, 2560)).allowHardware(false)
             .diskCachePolicy(if ("ytimg.com" in data.toString()) CachePolicy.DISABLED else CachePolicy.ENABLED).build()
         return (SingletonImageLoader.get(app).execute(request) as? SuccessResult)?.image?.toBitmap()
             ?.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
     }
 
     private suspend fun artwork(track: Track, record: Release?): Bitmap? =
-        listOf(record?.cover.orEmpty(), sharp(track.artwork), track.artwork).filter { it.isNotEmpty() }.distinct().firstNotNullOfOrNull { bitmap(it, 720) }
+        listOf(record?.cover.orEmpty(), sharp(track.artwork), track.artwork).filter { it.isNotEmpty() }.distinct().firstNotNullOfOrNull { bitmap(it, 1080) }
 
     private suspend fun renderer(photo: Bitmap): StudioRenderer {
         val now = state.value
@@ -283,8 +286,8 @@ class StudioVm(private val app: App) : ViewModel() {
     fun open(uri: Uri) {
         viewModelScope.launch {
             state.update { it.copy(opening = true) }
-            // 1440 px is enough for the 1080 px output and keeps memory near 8 MB.
-            val photo = bitmap(uri, 1440)
+            // As large as the finished picture on both sides, or a photo taken sideways would be blown up and blurred.
+            val photo = bitmap(uri, 1080, 1920)
             state.update { it.copy(opening = false, photo = photo ?: it.photo, spec = it.spec.copy(zoom = 1f, photoX = 0f, photoY = 0f)) }
             if (photo == null) return@launch app.messages.emit("Foto ini tidak bisa dibuka")
             state.update { it.copy(front = null, cutting = true) }
@@ -943,13 +946,15 @@ private fun ExportSection(state: StudioState, vm: StudioVm, onSound: () -> Unit)
     }
     SectionTitle(
         "Simpan",
-        if (format.moves) (if (format == Format.LIVE) "Foto bergerak $LIVE_SECONDS detik" else "Video ${if (state.spec.seconds < 60) "${state.spec.seconds} detik" else formatDuration(state.spec.seconds * 1000L)}") + if (state.voiced) " dengan suara lagunya" else " tanpa suara"
+        if (format.moves) (if (format == Format.LIVE) "Foto bergerak ${state.spec.liveLength} detik" else "Video ${if (state.spec.seconds < 60) "${state.spec.seconds} detik" else formatDuration(state.spec.seconds * 1000L)}") + if (state.voiced) " dengan suara lagunya" else " tanpa suara"
         else "Gambar ${state.spec.shape.width} x ${state.spec.shape.height}",
     )
     Chips(Format.entries, format, { it.label }) { format = it }
     // Nobody should find out only afterwards that the video is silent.
+    if (format == Format.LIVE) SectionTitle("Panjang Foto Live", "Diambil dari bagian tengah klipmu")
+    if (format == Format.LIVE) Chips(state.spec.liveLengths, state.spec.liveLength, { "$it detik" }) { s -> vm.edit { it.copy(liveSeconds = s) } }
     if (format == Format.LIVE) Text(
-        "Tersimpan sebagai satu foto yang bergerak saat ditekan, dalam format foto bergerak Android. Untuk iPhone, kirim lewat Google Foto lalu simpan dari sana.",
+        "Tersimpan sebagai satu foto yang bergerak saat ditekan, dalam format foto bergerak Android. Untuk iPhone, kirim lewat Google Foto lalu simpan dari sana. Kalau galerimu tidak memutar semuanya, pilih yang lebih pendek.",
         Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (format.moves && !state.voiced && state.track != null && state.beat != Beat.LISTENING) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {

@@ -7,11 +7,14 @@ import android.graphics.Canvas
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.view.Surface
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import com.kmusic.app.data.Track
@@ -34,9 +37,6 @@ enum class Format(val label: String, val mime: String, val ext: String) {
     val moves get() = this == MP4 || this == LIVE
 }
 
-/** As long as phones make them themselves. */
-const val LIVE_SECONDS = 3
-
 /** A picture shows the design while a line is fully there, not between two lines. */
 fun StudioSpec.stillAt(): Float {
     // The lyric video comes out of the dark first.
@@ -50,27 +50,64 @@ suspend fun exportImage(renderer: StudioRenderer, spec: StudioSpec, seconds: Flo
         val bitmap = Bitmap.createBitmap(spec.shape.width, spec.shape.height, Bitmap.Config.ARGB_8888)
         renderer.draw(Canvas(bitmap), bitmap.width, bitmap.height, seconds, spec)
         out.outputStream().use {
-            bitmap.compress(if (format == Format.PNG) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 94, it)
+            bitmap.compress(if (format == Format.PNG) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 97, it)
         }
         bitmap.recycle()
     }
 
 /** A whole song would become too big to send with the quality of a short clip. */
-fun videoBits(seconds: Int) = if (seconds > 60) 3_500_000 else 6_000_000
+fun videoBits(seconds: Int) = if (seconds <= 60) 12_000_000 else if (seconds <= 240) 7_000_000 else 4_500_000
 
-/** One loop at 720p, or [seconds] of it beginning at [from], with the sound of its part of the song when there is any. Frames are drawn by the GPU straight into the hardware encoder. */
+private class Encoder(val codec: MediaCodec, val surface: Surface, val width: Int, val height: Int)
+
+/** Full HD in the better profile where the phone can do that, otherwise the next best. What a phone promises is not always true, so a refusal leads on as well. */
+private fun startEncoder(shape: Shape, seconds: Int): Encoder {
+    var problem: Exception? = null
+    for ((w, high) in listOf(1080 to true, 1080 to false, 720 to false)) {
+        val h = shape.height * w / shape.width
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        try {
+            val can = codec.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val video = can.videoCapabilities!!
+            val fits = w == 720 || video.areSizeAndRateSupported(w, h, FPS.toDouble())
+            if (fits && (!high || can.profileLevels.any { it.profile == CodecProfileLevel.AVCProfileHigh && it.level >= CodecProfileLevel.AVCLevel4 })) {
+                codec.configure(MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    setInteger(MediaFormat.KEY_BIT_RATE, video.bitrateRange.clamp(if (w == 720) videoBits(seconds) / 2 else videoBits(seconds)))
+                    setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    if (high) {
+                        setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.AVCProfileHigh)
+                        setInteger(MediaFormat.KEY_LEVEL, CodecProfileLevel.AVCLevel4)
+                        if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) // frames are numbered in the order they arrive
+                    }
+                }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                val surface = codec.createInputSurface()
+                try {
+                    codec.start()
+                    return Encoder(codec, surface, w, h)
+                } catch (e: IllegalStateException) {
+                    surface.release()
+                    throw e
+                }
+            }
+        } catch (e: IllegalStateException) { // includes MediaCodec.CodecException
+            problem = e
+        } catch (e: IllegalArgumentException) {
+            problem = e
+        }
+        codec.release()
+    }
+    throw IOException("HP ini tidak bisa membuat video", problem)
+}
+
+/** One loop, or [seconds] of it beginning at [from], with the sound of its part of the song when there is any. Frames are drawn by the GPU straight into the hardware encoder. */
 suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, sound: Sound?, out: File, from: Float = 0f, seconds: Int = spec.seconds, onProgress: (Float) -> Unit) =
     withContext(Dispatchers.Default) {
         val frames = seconds * FPS
-        val w = 720
-        val h = spec.shape.height * w / spec.shape.width
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, videoBits(seconds))
-            setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-        }
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        val encoder = startEncoder(spec.shape, seconds)
+        val codec = encoder.codec
+        val surface = encoder.surface
         val muxer = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         var track = -1
         var voice = -1
@@ -102,15 +139,12 @@ suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, sound: Sound
         }
 
         try {
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val surface = codec.createInputSurface()
-            codec.start()
             try {
                 for (frame in 0 until frames) {
                     ensureActive()
                     val canvas = surface.lockHardwareCanvas()
                     try {
-                        renderer.draw(canvas, w, h, from + frame / FPS.toFloat(), spec)
+                        renderer.draw(canvas, encoder.width, encoder.height, from + frame / FPS.toFloat(), spec)
                     } finally {
                         surface.unlockCanvasAndPost(canvas)
                     }
@@ -137,10 +171,11 @@ suspend fun exportVideo(renderer: StudioRenderer, spec: StudioSpec, sound: Sound
 /** A photo that moves and sounds when it is held, with its still moment in the middle. */
 suspend fun exportLive(renderer: StudioRenderer, spec: StudioSpec, voice: Pcm?, out: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.Default) {
     val still = spec.stillAt()
-    val from = (still - LIVE_SECONDS / 2f).coerceIn(0f, (spec.seconds - LIVE_SECONDS).toFloat())
+    val length = spec.liveLength
+    val from = (still - length / 2f).coerceIn(0f, (spec.seconds - length).toFloat())
     val clip = File(out.path + ".mp4")
     try {
-        exportVideo(renderer, spec, voice?.cut(from, LIVE_SECONDS)?.toAac(), clip, from, LIVE_SECONDS, onProgress)
+        exportVideo(renderer, spec, voice?.cut(from, length)?.toAac(), clip, from, length, onProgress)
         exportImage(renderer, spec, still, Format.JPG, out)
         out.writeBytes(livePhoto(out.readBytes(), clip.readBytes(), ((still - from) * 1_000_000).toLong()))
     } finally {

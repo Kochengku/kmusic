@@ -738,6 +738,36 @@ def youtube_live():
     return "; ".join(notes)
 
 
+def youtube_own_file():
+    """A song of YouTube, and its file on the phone: without tags, and shorter than the video. Its sound has to get into the video by itself."""
+    fresh()
+    with wave.open("lagu.wav", "wb") as f:
+        f.setparams((1, 2, 8000, 0, "NONE", ""))
+        f.writeframes(b"".join(struct.pack("<h", int(12000 * math.sin(i / 3))) for i in range(8000)) * 331)  # the video lasts 5:51
+    sh("mkdir -p /sdcard/Download")
+    adb("push", "lagu.wav", "/sdcard/Download/Dewa_19_-_Kangen.wav", timeout=120)
+    sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Dewa_19_-_Kangen.wav")
+    time.sleep(3)
+    tab("Koleksi"); tap("File lokal"); tap("Pilih file")
+    pick_file("kangen")
+    wait("Dewa_19_-_Kangen", 15)
+    search("https://youtu.be/f4vc35pJPEE")
+    tap("Putar")
+    open_player()
+    wait("Pakai di Studio"); tap("Pakai di Studio")
+    wait("Pratinjau desain Video Lirik", 30)
+    tap("Tutup pemutar")
+    step("Simpan")
+    wait("dengan suara lagunya", 60, exact=False)
+    shot("youtube_own_file")
+    took = export("Video MP4", 400)
+    adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/own_file.mp4", timeout=120)
+    heard = subprocess.run(["ffmpeg", "-i", f"{OUT}/own_file.mp4", "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
+    loud = re.search(r"max_volume: (-?[\d.]+) dB", heard)
+    assert loud and float(loud.group(1)) > -20, f"the file is not in the video: {heard[-400:]}"
+    return f"the file was found by itself and is heard in the video, made in {took:.0f} s"
+
+
 def open_player():
     """A free spot: beside the close button of the large card, on the title of the bar."""
     for _ in range(4):  # bar and card change places when YouTube refuses, sometimes between looking and tapping
@@ -811,7 +841,7 @@ def song_with_cover(row):
     time.sleep(4)
     assert session()[0] == 3, "the preview is silent"
     tap("Hentikan lagu")
-    export("Video MP4", 220)
+    export("Video MP4", 400)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/lyric_video.mp4", timeout=120)
     assert b"mp4a" in open(f"{OUT}/lyric_video.mp4", "rb").read(), "the video has no sound"
     # Any picture will do as the photo; around it the cover of the record has to appear.
@@ -1334,7 +1364,7 @@ def studio_whole_song():
     time.sleep(10)
     assert any(re.match(r"0:0\d sampai 1:00", n[0]) for n in nodes()), [n[0] for n in nodes()][:30]
     shot("whole_song")
-    took = export("Video MP4", 600)
+    took = export("Video MP4", 1000)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/whole.mp4", timeout=120)
     info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,duration", "-of", "json", f"{OUT}/whole.mp4"], capture_output=True, text=True).stdout)["streams"]
     long = {s["codec_name"]: float(s["duration"]) for s in info}
@@ -1413,14 +1443,14 @@ def export(kind, seconds=30):
 
 def studio_jpg_and_mp4():
     export("JPG")
-    took = export("Video MP4", 220)
+    took = export("Video MP4", 400)
     shot("exported")
     path = sorted(saved_files("Video MP4"))[-1]
     adb("pull", path, f"{OUT}/video.mp4", timeout=120)
     info = json.loads(subprocess.run(
         ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,nb_read_frames,duration", "-of", "json", f"{OUT}/video.mp4"],
         capture_output=True, text=True).stdout)["streams"][0]
-    assert info["codec_name"] == "h264" and info["width"] == 720 and int(info["nb_read_frames"]) >= 440, info
+    assert info["codec_name"] == "h264" and info["width"] == 1080 and int(info["nb_read_frames"]) >= 440, info
     assert 14.5 < float(info["duration"]) < 15.5, info
     heard = subprocess.run(["ffmpeg", "-i", f"{OUT}/video.mp4", "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
     loud = re.search(r"max_volume: (-?[\d.]+) dB", heard)
@@ -1501,7 +1531,7 @@ def studio_floating():
     assert max(used) < 450 and used[-1] - used[0] < 80, f"memory grows: {used} MB"
     export("PNG")
     adb("pull", sorted(saved_files("PNG"))[-1], f"{OUT}/floating_still.png", timeout=120)
-    export("Video MP4", 260)
+    export("Video MP4", 500)
     adb("pull", sorted(saved_files("Video MP4"))[-1], f"{OUT}/floating.mp4", timeout=120)
     return f"three albums found, beat off, person in front, saved as PNG and MP4; memory {used} MB"
 
@@ -1532,7 +1562,7 @@ def studio_boxes():
 
 def studio_live_photo():
     """One file that exiftool, which knows Google's and Samsung's formats, reads as a photo with a video."""
-    took = export("Foto Live", 150)
+    took = export("Foto Live", 400)
     shot("live")
     path = sorted(saved_files("Foto Live"))[-1]
     adb("pull", path, f"{OUT}/live.MP.jpg", timeout=120)
@@ -1547,7 +1577,7 @@ def studio_live_photo():
     assert re.search(r"MotionPhoto\s*: 1", tags) and "Samsung" in tags, tags[-1500:]
     info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration", "-of", "json", f"{OUT}/live.mp4"], capture_output=True, text=True).stdout)["streams"]
     video = next(s for s in info if s["codec_name"] == "h264")
-    assert 2.8 < float(video["duration"]) < 3.2, info
+    assert 9.8 < float(video["duration"]) < 10.2 and video["width"] == 1080, info
     assert any(s["codec_name"] == "aac" for s in info), f"no sound: {info}"
     return f"{len(data) // 1024} KB, {video['width']}x{video['height']}, {float(video['duration']):.1f} s with sound, in {took:.0f} s"
 
@@ -1568,10 +1598,11 @@ GROUPS = {
     "sources": [launch_cold, archive_album, unified_search, stream("Audius", "lofi"), stream("Internet Archive", "akustik")],
     "faults": [launch_cold, stream("Wikimedia Commons", "gamelan"), stream("Openverse", "piano"), jamendo,
                slow_network, offline, comes_back_online],
-    "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live],
+    "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live, youtube_own_file],
+    "youtube-sound": [youtube_own_file],  # by hand
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
     "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share, studio_typing, studio_lyric_look],
-    "studio-typing": [local_file, studio_open, studio_typing, studio_typing_again, studio_lyric_look],  # only by hand, to look for lost letters
+    "studio-typing": [local_file, studio_open, studio_typing, studio_typing_again, studio_lyric_look, studio_jpg_and_mp4, studio_live_photo],  # only by hand, to look for lost letters
     "studio-1": [local_file, studio_open, templates_1, studio_whole_song],
     "studio-2": [local_file, studio_open, templates_2],
     "studio-3": [local_file, studio_themes],

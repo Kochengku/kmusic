@@ -61,7 +61,7 @@ jobs:
   e2e:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -90,6 +90,9 @@ jobs:
           curl -fsSL -o nasa.png https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/astronaut.png  # NASA, public domain
           ffmpeg -v error -i e2e-in/foto.jpg -i nasa.png -filter_complex "[0]scale=-1:1920,crop=1080:1920[b];[1]scale=620:-1[p];[b][p]overlay=(W-w)/2:H-h" -frames:v 1 e2e-in/orang.png
           for i in 1 2 3 4; do ffmpeg -v error -f lavfi -i "gradients=s=800x800:n=3:seed=$i:x0=0:y0=0:x1=800:y1=800" -frames:v 1 -vf "drawbox=x=160*$i-60:y=120:w=90:h=560:color=white@0.8:t=fill" e2e-in/album$i.jpg; done
+      - name: Video tools
+        if: startsWith(matrix.group, 'youtube')
+        run: sudo apt-get update -qq && sudo apt-get install -yqq ffmpeg
       - name: What the sources answer to this machine
         if: matrix.group == 'faults'
         run: |

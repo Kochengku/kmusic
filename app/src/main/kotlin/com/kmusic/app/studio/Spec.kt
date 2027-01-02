@@ -144,6 +144,8 @@ data class StudioSpec(
     val toEnd: Boolean = false,
     /** Counted from the start of the clip. */
     val lyrics: List<LyricLine> = emptyList(),
+    /** How long a live photo moves; never longer than the clip. */
+    val liveSeconds: Int = 10,
     val showLyrics: Boolean = true,
     val lyricStyle: LyricStyle = LyricStyle.LINE,
     val lyricY: Float = 0.5f, // 0..1 of the page height
@@ -165,6 +167,9 @@ data class StudioSpec(
         val from = start.coerceIn(0, (durationMs - if (end) 5_000L else length * 1000L).coerceAtLeast(0))
         return copy(startMs = from, seconds = if (end) ((durationMs - from) / 1000).toInt().coerceIn(5, MAX_SECONDS) else length, toEnd = end)
     }
+
+    val liveLengths get() = listOf(3, 5, 10).filter { it < seconds } + minOf(seconds, 15)
+    val liveLength get() = minOf(liveSeconds, seconds)
 
     /** Boxes are smaller on the square page, where there is less room. */
     val seatScale get() = if (shape == Shape.SQUARE) 0.62f else 1f
