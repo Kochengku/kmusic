@@ -818,6 +818,10 @@ def song_with_cover(row):
     sh("screencap -p /sdcard/Pictures/foto.png; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/foto.png")
     time.sleep(4)
     kind("Album melayang")
+    for _ in range(4):  # the button stands beside the title, above the kinds
+        if find("Pilih foto"):
+            break
+        swipe(-0.3)
     tap("Pilih foto")
     pick_file("foto")
     time.sleep(2)

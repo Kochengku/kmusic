@@ -11,12 +11,17 @@ Baca ini dulu, lalu `README.md`. Pemilik proyek berbahasa Indonesia: balas dan t
 | `lyrics_by_tapping` (Android 8, `core`) | Bug aplikasi: editor lirik terikat ke lagu yang sedang diputar. Saat lagu habis, editor tertutup dan ketikan hilang | `ui/Lyrics.kt`: `editing` menyimpan `Track` yang sedang ditulis, bukan boolean. Ujinya sekarang mengganti lagu di tengah pengetikan |
 | `studio_whole_song` (Android 15, `studio-1`) | Kesalahan uji: ketukan di tepi kiri layar ditangkap gestur kembali Android, bukan slider | `scripts/e2e.py`: slider digeser dari tengah |
 
+Kedua perbaikan itu terbukti di run 53255181048 (commit `fd660e8`): semua kelompok lulus kecuali `youtube`. Uji `youtube_live` gagal dua kali dengan sebab berbeda:
+
+- Percobaan 1: Deezer menolak IP mesin GitHub (HTTP 403 di logcat). Gangguan luar; aplikasi memakai irama umum seperti seharusnya. Obatnya: `gh run rerun <id> --failed`, yang memakai mesin lain.
+- Percobaan 2: tombol "Pilih foto" berada di atas layar. Kesalahan uji; `scripts/e2e.py` sekarang menggulir ke atas dulu.
+
 ### Yang belum selesai
 
-1. Pastikan run "Build" terbaru di `main` lulus semuanya: `gh run list -R Kochengku/kmusic`. Perbaikan di atas ditulis tanpa emulator lokal, jadi CI adalah buktinya.
+1. Pastikan run "Build" untuk commit terbaru di `main` lulus semuanya: `gh run list -R Kochengku/kmusic`.
 2. Jika ada yang gagal: `gh run view <id> --log-failed`, lalu unduh artefak `e2e-<api>-<kelompok>`. Isinya tangkapan layar dan logcat saat gagal. Ulangi satu kelompok saja dengan `gh workflow run build.yml -f group=studio-1` (selalu Android 15; Android 8 hanya ikut saat semua kelompok jalan).
-3. Jika semua lulus, pindahkan tag `v1.4.1` ke commit itu dan push. **Ini menerbitkan rilis publik, jadi minta persetujuan pemilik dulu.** Belum ada rilis 1.4.1, sehingga tidak ada unduhan yang berubah.
-   `git tag -f -a v1.4.1 -m "Kmusic 1.4.1" && git push -f origin v1.4.1`
+3. Jika semua lulus, pindahkan tag `v1.4.1` ke commit itu dan push. Ini menerbitkan rilis publik. Pemilik sudah menyetujuinya untuk 1.4.1 pada 2 Januari 2027, **dengan syarat semua uji lulus**. Rilis berikutnya perlu persetujuan baru.
+   `git tag -f -a v1.4.1 -m "Kmusic 1.4.1" <commit> && git push -f origin v1.4.1`
 4. Periksa hasilnya dengan `gh release view v1.4.1`, lalu perbarui bagian ini.
 
 ## Cara kerja
