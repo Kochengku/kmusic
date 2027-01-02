@@ -18,6 +18,7 @@ Kmusic 1.4.1 membuat album melayang bisa kamu tata sendiri, hasilnya bisa disimp
 - Studio tidak lagi menghabiskan memori saat kartu album atau video lirik dibiarkan bergerak lama. Di 1.4.0 ini bisa membuat Kmusic tertutup sendiri.
 - Saat jatah pencarian lagu populer habis, hasil dari sumber lain langsung tampil. Lagu yang sedang trending tetap bisa ditemukan.
 - Hasil pencarian lagu populer disimpan di HP sampai seminggu, jadi pencarian yang sama tidak memakai jatah lagi.
+- Lirik yang sedang kamu ketik tidak hilang lagi saat lagunya berganti, dan tetap tersimpan untuk lagu yang benar.
 
 **Yang perlu diketahui**
 

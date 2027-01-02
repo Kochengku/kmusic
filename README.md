@@ -66,7 +66,7 @@ Perlu JDK 21 dan Android SDK 37.1.
 python3 scripts/e2e.py core                  # uji APK rilis di emulator atau HP yang tersambung
 ```
 
-Uji emulator punya delapan kelompok: `core`, `sources`, `faults`, `youtube`, `system`, `studio`, `studio-1`, dan `studio-2`. Tiga kelompok `studio` memerlukan `e2e-in/foto.jpg`, `e2e-in/ketukan.mp3`, dan `e2e-in/nada.ogg`; cara membuatnya ada di `.github/workflows/build.yml`.
+Uji emulator punya sepuluh kelompok: `core`, `sources`, `faults`, `youtube`, `system`, `studio`, dan `studio-1` sampai `studio-4`. Kelompok `studio` memerlukan `e2e-in/foto.jpg`, `e2e-in/ketukan.mp3`, dan `e2e-in/nada.ogg`; cara membuatnya ada di `.github/workflows/build.yml`.
 
 ### Tanda tangan rilis
 

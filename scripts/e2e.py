@@ -226,31 +226,61 @@ def search(query):
         time.sleep(1)
 
 
+def lyrics_looked_up():
+    for _ in range(20):
+        if not find("Mencari lirik"):
+            break
+        time.sleep(1)
+
+
+def change_song(way):
+    old = session()[2]
+    media(way)
+    for _ in range(20):
+        time.sleep(1)
+        if session()[2] not in ("", old):
+            time.sleep(2)
+            lyrics_looked_up()
+            return
+    raise AssertionError(f"{way}: still {old}")
+
+
 def lyrics_by_tapping():
     ensure_playing()
     title = next(n for n in nodes() if n[1] == "Berikutnya")[2]
     sh(f"input tap {title[0] - 400} {(title[1] + title[3]) // 2}")
     wait("Tutup pemutar")
+    media("pause")  # typing is slow here, and the song must not run out before its lines are timed
     w, h = size()
-    for _ in range(6):
+    songs = 1
+    for _ in range(12):
         if find("Tambah lirik"):
             break
         if find("Ubah"):
-            shot("lyrics")
-            sh("input keyevent KEYCODE_BACK")
-            return "this song already has lyrics from the open collection"
+            if songs == 5:
+                shot("lyrics")
+                sh("input keyevent KEYCODE_BACK")
+                return "five songs already have lyrics from the open collection"
+            songs += 1
+            change_song("next")
+            continue
         sh(f"input swipe {w // 2} {int(h * 0.86)} {w // 2} {int(h * 0.55)} 400")
         time.sleep(1)
-        for _ in range(20):
-            if not find("Mencari lirik"):
-                break
-            time.sleep(1)
+        lyrics_looked_up()
     tap("Tambah lirik")
     wait("Tempel lirik di sini")
     type_lines("Tempel lirik di sini", "Baris satu", "Baris dua")
     hide_keyboard()  # only when it is there: Back would close the editor otherwise
+    # The song may end while its words are being typed. They stay, and belong to the song they were typed for.
+    change_song("next")
+    assert find("dua", exact=False), "the next song threw the typed words away"
     tap("Simpan")
-    wait("Cocokkan waktu", 10); tap("Cocokkan waktu")
+    time.sleep(2)
+    assert not find("dua", exact=False), "the words went to the wrong song"
+    change_song("previous")
+    wait("Cocokkan waktu", 15)
+    media("play"); wait_playing()
+    tap("Cocokkan waktu")
     wait("Baris ini mulai"); time.sleep(2)
     tap("Baris ini mulai"); time.sleep(2); tap("Baris ini mulai")
     time.sleep(2)
@@ -260,7 +290,7 @@ def lyrics_by_tapping():
     assert not find("Cocokkan waktu") and find("dua", exact=False), "the tapped times were not saved"
     shot("lyrics")
     sh("input keyevent KEYCODE_BACK")
-    return "two lines timed by tapping"
+    return "words kept while the song changed, two lines timed by tapping"
 
 
 def test(fn):
@@ -1238,7 +1268,9 @@ def studio_whole_song():
     wait("sampai 1:00", 10, exact=False)
     # The song is a little over a minute, so the clip began half a minute in; the slider takes it to the front.
     b = wait("Mulai bagian lagu")[2]
-    sh(f"input tap {b[0] + 12} {(b[1] + b[3]) // 2}")
+    # A drag from the middle: near the edge Android takes the touch for its back gesture.
+    y = (b[1] + b[3]) // 2
+    sh(f"input swipe {(b[0] + b[2]) // 2} {y} 8 {y} 800")
     time.sleep(10)
     assert any(re.match(r"0:0\d sampai 1:00", n[0]) for n in nodes()), [n[0] for n in nodes()][:30]
     shot("whole_song")

@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,17 +60,18 @@ fun LyricsCard(track: Track, position: () -> Long, playing: Boolean, seek: (Long
     LaunchedEffect(track.key, track.durationMs, version) { found = attempt { library.lyrics(track) } }
     val text = found?.getOrNull().orEmpty()
     val lines = remember(text) { parseLyrics(text) }
-    var editing by rememberSaveable(track.key) { mutableStateOf(false) }
+    // The song being written about. The next one may start meanwhile; the words still belong to this one and must not get lost.
+    var editing by rememberSaveable(stateSaver = TrackSaver) { mutableStateOf<Track?>(null) }
     // Times tapped so far, or null when nobody is tapping.
     var taps by remember(track.key) { mutableStateOf<List<Long>?>(null) }
     val view = remember { BringIntoViewRequester() }
-    fun save(value: String) { app.scope.launch { library.saveLyrics(track, value); version++ } }
+    fun save(of: Track, value: String) { app.scope.launch { library.saveLyrics(of, value); version++ } }
 
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Lirik", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             if (lines.isNotEmpty() && !lines.timed && taps == null) TextButton({ taps = emptyList(); seek(0) }) { Text("Cocokkan waktu") }
-            if (found != null) TextButton({ taps = null; editing = true }) { Text(if (lines.isEmpty()) "Tambah lirik" else "Ubah") }
+            if (found != null) TextButton({ taps = null; editing = track }) { Text(if (lines.isEmpty()) "Tambah lirik" else "Ubah") }
         }
         val done = taps
         // The button has to be under the thumb at once; the card usually starts below the edge.
@@ -89,7 +91,7 @@ fun LyricsCard(track: Track, position: () -> Long, playing: Boolean, seek: (Long
                     Button({
                         val all = done + position()
                         if (all.size < lines.size) taps = all
-                        else { taps = null; save(lines.mapIndexed { i, l -> LyricLine(all[i], l.text) }.toLrc()) }
+                        else { taps = null; save(track, lines.mapIndexed { i, l -> LyricLine(all[i], l.text) }.toLrc()) }
                     }) { Text("Baris ini mulai") }
                     TextButton({ taps = done.dropLast(1) }, enabled = done.isNotEmpty()) { Text("Ulang satu") }
                     TextButton({ taps = null }) { Text("Batal") }
@@ -99,8 +101,10 @@ fun LyricsCard(track: Track, position: () -> Long, playing: Boolean, seek: (Long
             else -> Text(lines.joinToString("\n") { it.text }, style = MaterialTheme.typography.bodyLarge)
         }
     }
-    if (editing) LyricsEditor(track, text, { editing = false }, ::save)
+    editing?.let { song -> LyricsEditor(song, text, { editing = null }) { save(song, it) } }
 }
+
+private val TrackSaver = Saver<Track?, String>({ it?.toJson() }, { Track.fromJson(it) })
 
 /** The line being sung with its neighbours. */
 @Composable
