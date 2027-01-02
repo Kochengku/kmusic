@@ -573,14 +573,7 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
             Chips(Look.entries, spec.look, { it.label }) { l -> vm.edit { it.copy(look = l) } }
             SectionTitle("Huruf dan warna")
             Chips(StudioFont.entries, spec.font, { it.label }) { f -> vm.edit { it.copy(font = f) } }
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-                items(Swatches) { (name, argb) ->
-                    val on = spec.accent == argb
-                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Pilih warna") { vm.edit { it.copy(accent = argb) } }.semantics { contentDescription = if (on) "$name, dipilih" else name }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(if (on) 36.dp else 30.dp).clip(CircleShape).background(Color(argb)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline, CircleShape))
-                    }
-                }
-            }
+            Colors(spec.accent) { c -> vm.edit { it.copy(accent = c) } }
             SectionTitle("Efek")
             FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The card has no reflection to switch on; with albums, the beat has its own switch beside them.
@@ -802,7 +795,10 @@ private fun LyricsSection(state: StudioState, vm: StudioVm) {
     }
     if (spec.lyrics.isNotEmpty()) {
         Chips(LyricStyle.entries, spec.lyricStyle, { it.label }) { l -> vm.edit { it.copy(lyricStyle = l) } }
+        Adjust("Ukuran lirik", spec.lyricSize, 0.6f..1.8f) { v -> vm.edit { it.copy(lyricSize = v) } }
         Adjust("Tinggi lirik", spec.lyricY, 0.1f..0.9f) { v -> vm.edit { it.copy(lyricY = v) } }
+        SectionTitle("Warna lirik", if (spec.lyricStyle == LyricStyle.KARAOKE) "Untuk kata yang sudah dinyanyikan. Putih memakai warna desain" else "")
+        Colors(spec.lyricColor) { c -> vm.edit { it.copy(lyricColor = c) } }
     }
     val track = state.track
     if (editing && track != null) {
@@ -834,9 +830,19 @@ private fun LinePicker(lines: List<String>, onClose: () -> Unit, onDone: (List<S
 }
 
 private val Swatches = listOf(
-    "Kunyit" to 0xFFF2B84B, "Putih" to 0xFFFFFFFF, "Krem" to 0xFFE8D9B5, "Bata" to 0xFFD9542B, "Merah muda" to 0xFFFF5C8A,
+    "Kunyit" to 0xFFF2B84B, "Putih" to 0xFFFFFFFF, "Krem" to 0xFFE8D9B5, "Bata" to 0xFFD9542B, "Merah muda" to 0xFFFF5C8A, "Merah" to 0xFFFF4B4B, "Ungu" to 0xFFB48CFF,
     "Hijau" to 0xFF5BD68A, "Toska" to 0xFF38E1D6, "Biru" to 0xFF4DA3FF, "Hitam" to 0xFF171717,
 ).map { (n, c) -> n to c.toInt() }
+
+@Composable
+private fun Colors(selected: Int, onPick: (Int) -> Unit) = LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+    items(Swatches) { (name, argb) ->
+        val on = selected == argb
+        Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Pilih warna") { onPick(argb) }.semantics { contentDescription = if (on) "$name, dipilih" else name }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(if (on) 36.dp else 30.dp).clip(CircleShape).background(Color(argb)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline, CircleShape))
+        }
+    }
+}
 
 @Composable
 private fun <T> Chips(all: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) =

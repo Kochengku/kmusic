@@ -1256,6 +1256,39 @@ def studio_typing():
     return f"{len(want)} characters typed at once, all there"
 
 
+def studio_lyric_look():
+    """Size and colour of the words, counted on the saved picture."""
+    def pink():
+        export("PNG")
+        adb("pull", sorted(saved_files("PNG"))[-1], f"{OUT}/lyric_look.png", timeout=120)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{OUT}/lyric_look.png", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+        return sum(1 for r, g, b in zip(raw[::3], raw[1::3], raw[2::3]) if r > 235 and 70 < g < 115 and 115 < b < 160)
+    def open_look():
+        step("Lirik")
+        scroll_to("Per baris"); tap("Per baris")
+        scroll_to("Warna lirik")
+    open_look()
+    white = pink()
+    open_look()
+    scroll_to("Merah muda"); tap("Merah muda")
+    wait("Merah muda, dipilih", 5)
+    small = pink()
+    open_look()
+    for _ in range(6):
+        bar = next((n[2] for n in nodes() if n[1] == "Ukuran lirik"), None)
+        if bar:
+            break
+        swipe(-0.15)
+    y = (bar[1] + bar[3]) // 2
+    sh(f"input swipe {(bar[0] + bar[2]) // 2} {y} {size()[0] - 8} {y} 800")
+    time.sleep(1)
+    shot("lyric_look_controls")
+    large = pink()
+    assert small > white + 1_000, f"the words did not take the colour: {white}, {small}"
+    assert large > small * 1.3, f"the words did not grow: {small}, {large}"
+    return f"pink pixels: {white} in white, {small} in pink, {large} at the largest size"
+
+
 def studio_typing_again():
     tap("Lirik bagian ini" if find("Lirik bagian ini") else "Lirik")
     sh("input keycombination 113 29; input keyevent KEYCODE_DEL")  # Ctrl+A
@@ -1537,8 +1570,8 @@ GROUPS = {
                slow_network, offline, comes_back_online],
     "youtube": [youtube_asks_first, youtube_foreground_only, youtube_live],
     "system": [island_permission_is_explained, island_mini_and_expanded, island_opens_app_and_hides, themes, rotation, settings_and_cache, large_text],
-    "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share, studio_typing],
-    "studio-typing": [local_file, studio_open, studio_typing, studio_typing_again],  # only by hand, to look for lost letters
+    "studio": [local_ogg, local_file, studio_open, studio_lyrics, studio_jpg_and_mp4, studio_albums, studio_share, studio_typing, studio_lyric_look],
+    "studio-typing": [local_file, studio_open, studio_typing, studio_typing_again, studio_lyric_look],  # only by hand, to look for lost letters
     "studio-1": [local_file, studio_open, templates_1, studio_whole_song],
     "studio-2": [local_file, studio_open, templates_2],
     "studio-3": [local_file, studio_themes],

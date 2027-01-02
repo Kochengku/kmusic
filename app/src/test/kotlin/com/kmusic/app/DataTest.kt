@@ -207,6 +207,11 @@ class DataTest {
         assertEquals(spec.seats, spec.with(Template.LYRIC_VIDEO).with(Template.FLOATING).seats)
     }
 
+    @Test fun theLookOfTheWordsStaysWithAnotherFrame() {
+        val spec = StudioSpec(Template.DARK_GLASS, lyricSize = 1.4f, lyricColor = 0xFFFF5C8A.toInt())
+        for (t in Template.entries) assertEquals("$t", 1.4f to 0xFFFF5C8A.toInt(), spec.with(t).let { it.lyricSize to it.lyricColor })
+    }
+
     @Test fun aClipCanLastUntilTheSongIsOver() {
         val song = StudioSpec(durationMs = 200_500)
         assertEquals(170_500L to 30, song.clip(190_000, 30, false).let { it.startMs to it.seconds })

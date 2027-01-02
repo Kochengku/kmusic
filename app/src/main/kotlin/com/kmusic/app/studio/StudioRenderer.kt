@@ -613,9 +613,21 @@ class StudioRenderer(
             .setLineSpacing(0f, 1.08f).setMaxLines(4).setEllipsize(TextUtils.TruncateAt.END).build()
     }
 
+    /** The largest size up to [wanted] at which nothing is cut off, neither the last line nor a long word. */
+    private fun fitting(value: CharSequence, wanted: Float, width: Int): Float {
+        var size = wanted
+        while (size > wanted * 0.3f) {
+            val block = paragraph(value, size, Color.WHITE, width)
+            if (block.getEllipsisCount(block.lineCount - 1) == 0 && value.split(' ').all { text.measureText(it) <= width }) break
+            size *= 0.92f
+        }
+        return size
+    }
+
     /** The line that is sung now, over the finished picture. */
-    private fun Canvas.lyrics(x: Float, y: Float, width: Int, size: Float) {
+    private fun Canvas.lyrics(x: Float, y: Float, width: Int, normal: Float) {
         if (!s.showLyrics) return
+        val size = normal * s.lyricSize
         val now = t * 1000
         val i = s.lyrics.indexOfLast { it.at <= now }
         val current = s.lyrics.getOrNull(i) ?: return
@@ -624,29 +636,37 @@ class StudioRenderer(
         val edge = min(220f, (end - current.at) / 4).coerceAtLeast(1f)
         val fade = min((now - current.at) / edge, (end - now) / edge).coerceIn(0f, 1f)
         val soft = (255 * fade).toInt()
+        val own = s.lyricColor
+        val karaoke = s.lyricStyle == LyricStyle.KARAOKE
+        val dark = !karaoke && ColorUtils.calculateLuminance(own) < 0.1
         fun put(value: CharSequence, big: Float, color: Int, middle: Float, above: Boolean? = null) = withSave {
             if (value.isEmpty()) return@withSave
-            text.setShadowLayer(26f, 0f, 3f, Color.argb(Color.alpha(color) * 9 / 10, 0, 0, 0))
-            val block = paragraph(value, big, color, width)
+            // Around dark letters a dark shadow would hide them.
+            val around = if (dark) Color.WHITE else Color.BLACK
+            val fit = fitting(value, big, width)
+            text.setShadowLayer(26f, 0f, if (dark) 0f else 3f, ColorUtils.setAlphaComponent(around, Color.alpha(color) * 9 / 10))
+            val block = paragraph(value, fit, color, width)
             translate(x - width / 2f, if (above == null) middle - block.height / 2f else if (above) middle - block.height else middle)
             block.draw(this)
             text.clearShadowLayer()
         }
         when (s.lyricStyle) {
-            LyricStyle.LINE -> put(current.text, size, Color.argb(soft, 255, 255, 255), y + 22f * (1 - fade))
+            LyricStyle.LINE -> put(current.text, size, ColorUtils.setAlphaComponent(own, soft), y + 22f * (1 - fade))
             LyricStyle.KARAOKE -> {
                 val sung = (current.text.length * ((now - current.at) / (end - current.at) / 0.85f)).toInt().coerceIn(0, current.text.length)
                 val words = SpannableString(current.text)
                 // A dark accent would disappear on the photo.
-                val bright = ColorUtils.blendARGB(s.accent, Color.WHITE, if (ColorUtils.calculateLuminance(s.accent) < 0.35) 0.6f else 0.1f)
+                val sign = if (own == Color.WHITE) s.accent else own
+                val bright = ColorUtils.blendARGB(sign, Color.WHITE, if (ColorUtils.calculateLuminance(sign) < 0.35) 0.6f else if (own == Color.WHITE) 0.1f else 0f)
                 words.setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(bright, soft)), 0, sung, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 put(words, size, Color.argb((soft * 0.78f).toInt(), 255, 255, 255), y)
             }
             LyricStyle.STACK -> {
-                put(current.text, size, Color.WHITE, y)
-                val half = paragraph(current.text, size, Color.WHITE, width).height / 2f + 26f
-                s.lyrics.getOrNull(i - 1)?.let { put(it.text, size * 0.66f, Color.argb(120, 255, 255, 255), y - half, above = true) }
-                s.lyrics.getOrNull(i + 1)?.let { put(it.text, size * 0.66f, Color.argb(120, 255, 255, 255), y + half, above = false) }
+                put(current.text, size, own, y)
+                val half = paragraph(current.text, fitting(current.text, size, width), own, width).height / 2f + 26f
+                val faint = ColorUtils.setAlphaComponent(own, 120)
+                s.lyrics.getOrNull(i - 1)?.let { put(it.text, size * 0.66f, faint, y - half, above = true) }
+                s.lyrics.getOrNull(i + 1)?.let { put(it.text, size * 0.66f, faint, y + half, above = false) }
             }
         }
     }

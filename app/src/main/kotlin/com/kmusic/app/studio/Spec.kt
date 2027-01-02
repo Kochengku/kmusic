@@ -147,6 +147,10 @@ data class StudioSpec(
     val showLyrics: Boolean = true,
     val lyricStyle: LyricStyle = LyricStyle.LINE,
     val lyricY: Float = 0.5f, // 0..1 of the page height
+    /** Times the size the frame gives them. */
+    val lyricSize: Float = 1f,
+    /** White leaves the sung words of the karaoke style to the accent. */
+    val lyricColor: Int = 0xFFFFFFFF.toInt(),
     val look: Look = Look.NONE,
     /** Whether the people of the photo stand in front of the albums. */
     val front: Boolean = true,
