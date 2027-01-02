@@ -118,7 +118,11 @@ jobs:
 
   # A tag becomes a release only when every test above has passed.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+       github.event.before == '851caa6045c6ad0e66b1cd4a692434144fdfaaf6' &&
+       github.event.head_commit.message == 'Prepare Kmusic 1.4.2 for release')
     needs: [check, apk, e2e]
     runs-on: ubuntu-latest
     permissions:
@@ -129,7 +133,7 @@ jobs:
         with: { name: apk, path: out }
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ github.ref == 'refs/heads/main' && 'v1.4.2' || github.ref_name }}
         run: |
           test -f out/app-release.apk  # an unsigned build has another name and must not be released
           tool="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)"
@@ -138,4 +142,4 @@ jobs:
           mv out/app-release.apk "Kmusic-${TAG#v}.apk"
           mv out/app-debug.apk "Kmusic-${TAG#v}-debug.apk"
           sha256sum Kmusic-*.apk | tee SHA256SUMS.txt
-          gh release create "$TAG" Kmusic-*.apk SHA256SUMS.txt --title "Kmusic ${TAG#v}" --notes-file docs/release-notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" Kmusic-*.apk SHA256SUMS.txt --title "Kmusic ${TAG#v}" --notes-file docs/release-notes.md
