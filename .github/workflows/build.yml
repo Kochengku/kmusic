@@ -118,7 +118,11 @@ jobs:
 
   # A tag becomes a release only when every test above has passed.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+       github.event.before == '88b5372500d7dcdf9c53155229229a445f98c151' &&
+       startsWith(github.event.head_commit.message, 'Release Kmusic 1.4.3 after all Android checks pass'))
     needs: [check, apk, e2e]
     runs-on: ubuntu-latest
     permissions:
@@ -129,13 +133,15 @@ jobs:
         with: { name: apk, path: out }
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ github.ref == 'refs/heads/main' && 'v1.4.3' || github.ref_name }}
         run: |
           test -f out/app-release.apk  # an unsigned build has another name and must not be released
           tool="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)"
-          "$tool/apksigner" verify out/app-release.apk
-          "$tool/aapt2" dump badging out/app-release.apk | grep "versionName='${TAG#v}'"
+          "$tool/apksigner" verify --print-certs out/app-release.apk | grep -F 'certificate SHA-256 digest: c635e99aa437729edf3421c28d25917ce8ec1301cf52e231d09cf89b588716fd'
+          "$tool/aapt2" dump badging out/app-release.apk | grep "versionCode='8'" | grep "versionName='${TAG#v}'"
           mv out/app-release.apk "Kmusic-${TAG#v}.apk"
           mv out/app-debug.apk "Kmusic-${TAG#v}-debug.apk"
           sha256sum Kmusic-*.apk | tee SHA256SUMS.txt
-          gh release create "$TAG" Kmusic-*.apk SHA256SUMS.txt --title "Kmusic ${TAG#v}" --notes-file docs/release-notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" Kmusic-*.apk SHA256SUMS.txt --title "Kmusic ${TAG#v}" --notes-file docs/release-notes.md
+          gh release download "$TAG" --pattern 'Kmusic-*.apk' --dir verified
+          (cd verified && sha256sum --check ../SHA256SUMS.txt)
