@@ -1238,7 +1238,10 @@ def studio_lyrics():
     step("Lirik")
     enter_clip_lyrics("Malam ini kita menyanyi", "Sampai pagi datang")
     scroll_to("Karaoke"); tap("Karaoke")
-    step("Tampilan")
+    scroll_to("Ukuran huruf")
+    scroll_to("Lirik Kunyit"); tap("Lirik Kunyit")
+    wait("Lirik Kunyit, dipilih")
+    step("Efek")
     scroll_to("Hitam putih"); tap("Hitam putih")
     show_preview()
     shot("studio_lyrics")
@@ -1249,7 +1252,7 @@ def studio_lyrics():
     assert not find("Karaoke"), "lyrics are off but their styles are still there"
     show_preview()
     shot("studio_without_lyrics")
-    step("Tampilan")
+    step("Efek")
     scroll_to("Asli"); tap("Asli")
     return "typed lines are on the picture and can be switched off"
 
@@ -1311,12 +1314,22 @@ def studio_themes():
     shot("studio_together")
     tap("Hentikan lagu")
     step("Lagu")
-    scroll_to("Judul lagu")
+    scroll_to("Ganti lagu")
     wait("Bergerak mengikuti lagu asli", 40)
     step("Lirik")
     enter_clip_lyrics("Malam ini kita menyanyi", "Sampai pagi datang", "Jangan pulang dulu")
+    show_preview()
+    scroll_to("Dengarkan dengan lagunya"); tap("Dengarkan dengan lagunya")
+    wait("Hentikan lagu")
+    tab("Koleksi")
+    time.sleep(2)
+    tab("Studio")
+    wait("Hentikan lagu")
+    assert session()[0] == 3, "leaving Studio lost the preview"
+    shot("lyrics_after_return")
+    tap("Hentikan lagu")
     made = save_templates(["Kartu Lirik"])
-    step("Gaya")
+    step("Desain")
     tap("Video Lirik")
     return made + "; " + save_templates(["Senja", "Kaca Bening", "Warna Album", "Hitam Pekat", "Putih Bersih", "Neon", "Kaset Retro", "Merah Muda", "Hutan", "Laut", "Kopi Pagi", "Panggung Merah"], "Tema")
 
@@ -1325,7 +1338,7 @@ def save_templates(names, head="Bingkai"):
     w, h = size()
     made = 0
     for name in names:
-        step("Gaya")
+        step("Desain")
         for _ in range(20):
             n = find(head)
             if n and n[2][3] < h * 0.72:
@@ -1395,7 +1408,7 @@ def studio_albums():
     """A picture of the user's own in one of the places, in the frame with albums around the photo."""
     put_picture("album1.jpg")
     kind("Album melayang")
-    step("Gaya")
+    step("Desain")
     scroll_to("3D Dikelilingi Album"); tap("3D Dikelilingi Album")
     scroll_to("Album 2"); tap("Album 2")
     tap("Unggah foto dari HP")
@@ -1421,7 +1434,7 @@ def studio_floating():
     kind("Album melayang")
     tap("Pilih foto")
     pick_file("orang")
-    step("Gaya")
+    step("Desain")
     for place, query in (("Album 2", "hindia"), ("Album 3", "feast peradaban"), ("Album 4", "dewa 19")):
         scroll_to(place); tap(place)
         type_lines("Cari lagu atau album", query)
@@ -1463,7 +1476,7 @@ def studio_floating():
 
 def studio_boxes():
     """Boxes can be added, removed, dragged in the preview and dressed differently."""
-    step("Gaya")
+    step("Desain")
     scroll_to("Tambah"); tap("Tambah")
     wait("Album 5")
     scroll_to("Hapus kotak"); tap("Hapus kotak")
@@ -1476,7 +1489,7 @@ def studio_boxes():
     time.sleep(1)
     shot("boxes_dragged")
     note = save_templates(["Sampul tebal", "Polaroid", "Kaca", "Piringan hitam", "CD", "Neon"], head="Gaya kotak")
-    step("Gaya")
+    step("Desain")
     scroll_to("Melingkar"); tap("Melingkar")
     scroll_to("Rapatkan potongan")
     shot("boxes_person")

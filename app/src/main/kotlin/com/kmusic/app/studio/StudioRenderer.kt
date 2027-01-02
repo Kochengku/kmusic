@@ -605,7 +605,7 @@ class StudioRenderer(
     }
 
     private fun paragraph(value: CharSequence, size: Float, color: Int, width: Int): StaticLayout {
-        typeface(true)
+        typeface(true, s.lyricFont)
         text.color = color
         text.textSize = size
         text.textAlign = Paint.Align.LEFT
@@ -614,8 +614,10 @@ class StudioRenderer(
     }
 
     /** The line that is sung now, over the finished picture. */
-    private fun Canvas.lyrics(x: Float, y: Float, width: Int, size: Float) {
+    private fun Canvas.lyrics(x: Float, y: Float, width: Int, baseSize: Float) {
         if (!s.showLyrics) return
+        val size = baseSize * s.lyricScale
+        val ink = s.lyricColor
         val now = t * 1000
         val i = s.lyrics.indexOfLast { it.at <= now }
         val current = s.lyrics.getOrNull(i) ?: return
@@ -626,27 +628,27 @@ class StudioRenderer(
         val soft = (255 * fade).toInt()
         fun put(value: CharSequence, big: Float, color: Int, middle: Float, above: Boolean? = null) = withSave {
             if (value.isEmpty()) return@withSave
-            text.setShadowLayer(26f, 0f, 3f, Color.argb(Color.alpha(color) * 9 / 10, 0, 0, 0))
+            val shadow = if (ColorUtils.calculateLuminance(ink) < 0.16) Color.WHITE else Color.BLACK
+            text.setShadowLayer(16f, 0f, 3f, ColorUtils.setAlphaComponent(shadow, Color.alpha(color) * 9 / 10))
             val block = paragraph(value, big, color, width)
             translate(x - width / 2f, if (above == null) middle - block.height / 2f else if (above) middle - block.height else middle)
             block.draw(this)
             text.clearShadowLayer()
         }
         when (s.lyricStyle) {
-            LyricStyle.LINE -> put(current.text, size, Color.argb(soft, 255, 255, 255), y + 22f * (1 - fade))
+            LyricStyle.LINE -> put(current.text, size, ColorUtils.setAlphaComponent(ink, soft), y + 22f * (1 - fade))
             LyricStyle.KARAOKE -> {
                 val sung = (current.text.length * ((now - current.at) / (end - current.at) / 0.85f)).toInt().coerceIn(0, current.text.length)
                 val words = SpannableString(current.text)
-                // A dark accent would disappear on the photo.
-                val bright = ColorUtils.blendARGB(s.accent, Color.WHITE, if (ColorUtils.calculateLuminance(s.accent) < 0.35) 0.6f else 0.1f)
-                words.setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(bright, soft)), 0, sung, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                put(words, size, Color.argb((soft * 0.78f).toInt(), 255, 255, 255), y)
+                // Keep the incoming words readable even when white is selected.
+                if (sung > 0) words.setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(ink, soft)), 0, sung, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                put(words, size, ColorUtils.setAlphaComponent(ink, (soft * 0.50f).toInt()), y)
             }
             LyricStyle.STACK -> {
-                put(current.text, size, Color.WHITE, y)
-                val half = paragraph(current.text, size, Color.WHITE, width).height / 2f + 26f
-                s.lyrics.getOrNull(i - 1)?.let { put(it.text, size * 0.66f, Color.argb(120, 255, 255, 255), y - half, above = true) }
-                s.lyrics.getOrNull(i + 1)?.let { put(it.text, size * 0.66f, Color.argb(120, 255, 255, 255), y + half, above = false) }
+                put(current.text, size, ink, y)
+                val half = paragraph(current.text, size, ink, width).height / 2f + 26f
+                s.lyrics.getOrNull(i - 1)?.let { put(it.text, size * 0.66f, ColorUtils.setAlphaComponent(ink, 120), y - half, above = true) }
+                s.lyrics.getOrNull(i + 1)?.let { put(it.text, size * 0.66f, ColorUtils.setAlphaComponent(ink, 120), y + half, above = false) }
             }
         }
     }
@@ -988,11 +990,11 @@ class StudioRenderer(
     /** Kept, because a new weight of a font costs about as much memory as its file, and every picture switches weights several times. */
     private val faces = HashMap<Pair<StudioFont, Boolean>, Typeface>()
 
-    private fun typeface(bold: Boolean) {
-        text.typeface = faces.getOrPut(s.font to bold) {
+    private fun typeface(bold: Boolean, font: StudioFont = s.font) {
+        text.typeface = faces.getOrPut(font to bold) {
             Paint().run {
-                typeface = ResourcesCompat.getFont(context, s.font.res)
-                if (s.font.variable) fontVariationSettings = "'wght' ${if (bold) 700 else 500}"
+                typeface = ResourcesCompat.getFont(context, font.res)
+                if (font.variable) fontVariationSettings = "'wght' ${if (bold) 700 else 500}"
                 typeface
             }
         }

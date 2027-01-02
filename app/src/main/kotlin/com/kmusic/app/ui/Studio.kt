@@ -170,6 +170,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -454,13 +455,16 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
     val playing = video?.toTrack() ?: native
     val sent by app.forStudio.collectAsStateWithLifecycle()
     LaunchedEffect(sent) { sent?.let { vm.choose(it); app.forStudio.value = null } }
-    var moving by remember(calm) { mutableStateOf(!calm && Global.getFloat(context.contentResolver, Global.ANIMATOR_DURATION_SCALE, 1f) > 0f) }
+    var moving by rememberSaveable(calm) { mutableStateOf(!calm && Global.getFloat(context.contentResolver, Global.ANIMATOR_DURATION_SCALE, 1f) > 0f) }
     // The design and the real song run together: the song repeats the chosen part and the picture follows its position.
     var previewSelection by remember { mutableStateOf(false) }
     val heardSong = state.from ?: state.track
-    var together by remember(heardSong?.key) { mutableStateOf(false) }
+    // Navigation saves the active recording, never its old playback position.
+    var previewKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val together = previewKey != null && previewKey == heardSong?.key
     val heard = playing != null && playing.key == heardSong?.key
     val position = { if (video != null) app.videos.position.toLong() else link.position }
+    var previousStart by remember(heardSong?.key) { mutableStateOf(spec.startMs) }
     fun goTo(ms: Long) { if (video != null) app.videos.wish = ms.toInt() else link.seek(ms) }
     fun startPreview(song: Track) {
         moving = true
@@ -473,7 +477,7 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
             goTo(spec.startMs)
             if (video == null && !link.state.value.playing) link.toggle()
         }
-        together = true
+        previewKey = song.key
     }
     LaunchedEffect(previewSelection, state.beat, heardSong, state.sound) {
         if (previewSelection && state.beat != Beat.LISTENING && state.track == vm.state.value.track && state.sound == vm.state.value.sound && vm.state.value.beat != Beat.LISTENING && heardSong != null) {
@@ -481,15 +485,19 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
             if (state.voiced) startPreview(heardSong)
         }
     }
-    LaunchedEffect(together, heard) {
-        if (together && !heard) {
-            delay(1200)
-            together = false
+    LaunchedEffect(previewKey, heard, heardSong?.key, state.beat) {
+        if (previewKey != null && (!together || !heard) && state.beat != Beat.LISTENING) {
+            delay(1500)
+            previewKey = null
         }
     }
-    LaunchedEffect(together && heard, spec.startMs, spec.seconds) {
+    LaunchedEffect(together && heard, heardSong?.key, spec.startMs, spec.seconds) {
         if (!together || !heard) return@LaunchedEffect
         delay(400) // the slider may still be moving
+        if (previousStart != spec.startMs) {
+            previousStart = spec.startMs
+            goTo(spec.startMs)
+        }
         while (true) {
             // YouTube's player jumps to whole seconds, so a little before the start is good enough.
             if ((video == null || app.videos.playing) && position() !in spec.startMs - 1_500 until spec.startMs + spec.seconds * 1000L) { goTo(spec.startMs); delay(1_500) }
@@ -497,6 +505,21 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
         }
     }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let(vm::open) }
+    val studioScope = rememberCoroutineScope()
+    val importSong = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) studioScope.launch {
+            val track = attempt {
+                app.library.importFiles(listOf(uri))
+                app.library.dao.local().first().firstOrNull { it.streamUrl == uri.toString() }
+            }.getOrNull()
+            if (track == null) app.messages.emit("File tidak bisa dibuka. Pilih MP3 atau file audio lain.")
+            else {
+                choosing = false
+                vm.choose(track)
+                previewSelection = true
+            }
+        }
+    }
     val sounds = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.hear(it); previewSelection = true } }
     val pick = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
 
@@ -539,7 +562,7 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
             OutlinedButton({
                 if (together) {
                     if (video != null) app.videos.wish = HOLD else link.pause()
-                    together = false
+                    previewKey = null
                 } else startPreview(song)
             }) { Text(if (together) "Hentikan lagu" else "Dengarkan dengan lagunya") }
         }
@@ -554,19 +577,23 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
                 OutlinedButton({ choosing = true }) { Text(if (state.track == null) "Pilih lagu" else "Ganti lagu") }
                 if (playing != null && playing.key != state.track?.key) TextButton({ vm.choose(playing) }) { Text("Pakai yang sedang diputar") }
             }
-            if (state.track != null && state.beat != Beat.LISTENING && (!state.voiced || state.from != null)) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            if (state.track != null) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text(
-                    if (state.sound != null && state.voiced) "Pratinjau dan video memakai suara dari file pilihanmu, mulai dari bagian lagu yang sama."
+                    if (state.beat == Beat.LISTENING) "Menyiapkan suara. Kamu bisa memilih MP3 milikmu sekarang."
+                    else if (state.sound != null && state.voiced) "Pratinjau dan video memakai suara dari file pilihanmu, mulai dari bagian lagu yang sama."
                     else if (state.from != null) "Pratinjau dan video memakai rekaman dari ${state.from?.source?.label}."
+                    else if (state.voiced) "Audio siap untuk pratinjau dan ekspor."
                     else "Audio untuk bagian ini belum ditemukan. Coba cari lagi atau pilih file lagu dari HP.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row {
-                    TextButton({ sounds.launch(arrayOf("audio/*", "application/ogg")) }) { Text(if (state.sound == null) "Pilih file suara" else "Ganti file suara") }
+                    TextButton({ sounds.launch(arrayOf("audio/*", "application/ogg")) }) { Text(if (state.sound == null) "Pakai MP3 dari HP" else "Ganti file suara") }
                     if (state.sound != null) TextButton({ vm.hear(null) }) { Text("Lepas file suara") }
-                    else if (!state.voiced) TextButton({ vm.listen(); previewSelection = true }) { Text("Cari lagi") }
+                    else if (!state.voiced && state.beat != Beat.LISTENING) TextButton({ vm.listen(); previewSelection = true }) { Text("Cari lagi") }
                 }
             }
+            PartSection(state, vm, if (heard) position else null)
+            SectionTitle("Teks di video", "Mengubah judul dan artis tidak mengganti lagu")
             OutlinedTextField(
                 spec.title, { v -> vm.edit { it.copy(title = v.take(80)) } }, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
                 label = { Text("Judul lagu") }, singleLine = true,
@@ -576,7 +603,6 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
                 label = { Text("Nama artis") }, singleLine = true,
             )
 
-            PartSection(state, vm, if (heard) position else null)
         }
         if (renderer != null && part == Step.WORDS) LyricsSection(state, vm)
         if (renderer != null && part == Step.STYLE) {
@@ -596,21 +622,14 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
                 MakerField(spec.maker, vm)
             }
             if (spec.template.kind == Kind.ALBUMS) AlbumsSection(state, vm)
+            SectionTitle("Huruf judul dan warna aksen", "Atur huruf lirik di tab Lirik")
+            Chips(StudioFont.entries, spec.font, { it.label }) { f -> vm.edit { it.copy(font = f) } }
+            ColorChoices("Aksen", spec.accent) { color -> vm.edit { it.copy(accent = color) } }
         }
         if (renderer != null && part == Step.LOOK) {
-            SectionTitle("Nuansa foto")
+            SectionTitle("Filter foto")
             Chips(Look.entries, spec.look, { it.label }) { l -> vm.edit { it.copy(look = l) } }
-            SectionTitle("Huruf dan warna")
-            Chips(StudioFont.entries, spec.font, { it.label }) { f -> vm.edit { it.copy(font = f) } }
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-                items(Swatches) { (name, argb) ->
-                    val on = spec.accent == argb
-                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Pilih warna") { vm.edit { it.copy(accent = argb) } }.semantics { contentDescription = if (on) "$name, dipilih" else name }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(if (on) 36.dp else 30.dp).clip(CircleShape).background(Color(argb)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline, CircleShape))
-                    }
-                }
-            }
-            SectionTitle("Efek")
+            SectionTitle("Gerakan dan cahaya")
             FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The card has no reflection to switch on; with albums, the beat has its own switch beside them.
                 (if (spec.template == Template.LYRIC_VIDEO) Effect.entries - Effect.REFLECTION else if (spec.template.kind == Kind.ALBUMS) Effect.entries - Effect.PULSE else Effect.entries).forEach { e ->
@@ -638,6 +657,9 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
         val local by app.library.dao.local().collectAsStateWithLifecycle(emptyList())
         val all = (recent + liked + local).distinctBy { it.key }
         Text("Pilih lagu", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+        OutlinedButton({ importSong.launch(arrayOf("audio/*", "application/ogg")) }, Modifier.padding(horizontal = 20.dp)) {
+            Text("Impor MP3 atau audio dari HP")
+        }
         OutlinedTextField(
             text, { text = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), label = { Text("Cari judul atau artis") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { defaultKeyboardAction(ImeAction.Done); finder.search(text) }),
@@ -659,7 +681,7 @@ fun StudioScreen(native: Track?, link: PlayerLink) {
 private val SeatSizes = 0.25f..1.5f
 
 /** The steps of the editor, one on the page at a time. */
-private enum class Step(val label: String) { SONG("Lagu"), WORDS("Lirik"), STYLE("Gaya"), LOOK("Tampilan"), SAVE("Simpan") }
+private enum class Step(val label: String) { SONG("Lagu"), WORDS("Lirik"), STYLE("Desain"), LOOK("Efek"), SAVE("Simpan") }
 
 /** Boxes for albums: found by name, or a picture of the user's own, at any place. */
 @Composable
@@ -842,8 +864,18 @@ private fun LyricsSection(state: StudioState, vm: StudioVm) {
         if (state.track != null) TextButton({ editing = true }) { Text(if (state.song.isEmpty()) "Tempel lirik lengkap" else "Ubah lirik lengkap") }
     }
     if (spec.lyrics.isNotEmpty()) {
+        SectionTitle("Cara lirik muncul")
         Chips(LyricStyle.entries, spec.lyricStyle, { it.label }) { l -> vm.edit { it.copy(lyricStyle = l) } }
-        Adjust("Tinggi lirik", spec.lyricY, 0.1f..0.9f) { v -> vm.edit { it.copy(lyricY = v) } }
+        SectionTitle("Huruf lirik", "Ukuran ${(spec.lyricScale * 100 + 0.5f).toInt()}%")
+        Chips(StudioFont.entries, spec.lyricFont, { it.label }) { font -> vm.edit { it.copy(lyricFont = font) } }
+        Adjust("Ukuran huruf", spec.lyricScale, 0.65f..1.5f) { v -> vm.edit { it.copy(lyricScale = v) } }
+        SectionTitle("Warna lirik")
+        ColorChoices("Lirik", spec.lyricColor) { color -> vm.edit { it.copy(lyricColor = color) } }
+        Adjust("Posisi vertikal", spec.lyricY, 0.1f..0.9f) { v -> vm.edit { it.copy(lyricY = v) } }
+        TextButton({
+            val defaults = StudioSpec()
+            vm.edit { it.copy(lyricFont = defaults.lyricFont, lyricScale = defaults.lyricScale, lyricColor = defaults.lyricColor, lyricY = defaults.lyricY, lyricStyle = defaults.lyricStyle) }
+        }, Modifier.padding(horizontal = 12.dp)) { Text("Atur ulang gaya lirik") }
     }
     val track = state.track
     if (editing && track != null) {
@@ -874,6 +906,18 @@ private fun LinePicker(lines: List<String>, onClose: () -> Unit, onDone: (List<S
     }
 }
 
+@Composable
+private fun ColorChoices(label: String, selected: Int, onColor: (Int) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+        items(Swatches) { (name, argb) ->
+            val on = selected == argb
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Pilih warna") { onColor(argb) }.semantics { contentDescription = if (on) "$label $name, dipilih" else "$label $name" }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(if (on) 36.dp else 30.dp).clip(CircleShape).background(Color(argb)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline, CircleShape))
+            }
+        }
+    }
+}
+
 private val Swatches = listOf(
     "Kunyit" to 0xFFF2B84B, "Putih" to 0xFFFFFFFF, "Krem" to 0xFFE8D9B5, "Bata" to 0xFFD9542B, "Merah muda" to 0xFFFF5C8A,
     "Hijau" to 0xFF5BD68A, "Toska" to 0xFF38E1D6, "Biru" to 0xFF4DA3FF, "Hitam" to 0xFF171717,
@@ -894,10 +938,9 @@ private fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<
 
 @Composable
 private fun Preview(renderer: StudioRenderer, spec: StudioSpec, moving: Boolean, song: (() -> Long)?, vm: StudioVm) {
-    var seconds by remember { mutableFloatStateOf(1.6f) }
+    var seconds by remember { mutableFloatStateOf(song?.invoke()?.let { spec.previewSeconds(it) } ?: 1.6f) }
     val heard by rememberUpdatedState(song)
-    val start by rememberUpdatedState(spec.startMs)
-    val length by rememberUpdatedState(spec.seconds)
+    val clip by rememberUpdatedState(spec)
     /** What the fingers are on: a box for an album, or the photo. */
     var held by remember { mutableStateOf<Int?>(null) }
     val lifecycle = LocalLifecycleOwner.current
@@ -908,9 +951,9 @@ private fun Preview(renderer: StudioRenderer, spec: StudioSpec, moving: Boolean,
                 // 30 pictures a second look the same as the export and cost half of 60.
                 if (now - last >= 32_000_000) {
                     val at = heard?.invoke()
-                    // While the song is still loading the design moves on its own.
-                    if (at != null && at in start - 1_500..start + length * 1000L + 500) seconds = ((at - start) / 1000f).coerceIn(0f, length - 0.01f)
-                    else if (last != 0L) seconds = (seconds + ((now - last) / 1e9f).coerceAtMost(0.1f)) % length
+                    // While seeking, hold at the clip boundary instead of drifting on a second clock.
+                    if (at != null) seconds = clip.previewSeconds(at)
+                    else if (last != 0L) seconds = (seconds + ((now - last) / 1e9f).coerceAtMost(0.1f)) % clip.seconds
                     last = now
                 }
             }
